@@ -6,6 +6,7 @@ use hearken_speech::SpeechSink;
 use std::sync::Arc;
 
 use crate::bindings::KeyBindings;
+use crate::controller::rumble::Effect;
 use crate::controller::{ControllerManager, InputDevice};
 use crate::game::Game;
 use crate::held_keys::HeldKeys;
@@ -128,7 +129,8 @@ impl<G: Game> Ctx<G> {
         paths: Paths,
         game: G::Data,
     ) -> Self {
-        let controller = ControllerManager::detached(settings.controller.enabled);
+        let mut controller = ControllerManager::detached(settings.controller.enabled);
+        controller.set_rumble(settings.controller.rumble);
         let bindings = KeyBindings::from_saved(&settings.bindings);
         let sound = G::sound();
         let ui_sounds = sound.ui.clone();
@@ -506,6 +508,35 @@ impl<G: Game> Ctx<G> {
 
     fn note_take(&mut self, from: TakeState, to: TakeState) {
         self.note_change(format!("[take] {} -> {}", from.name(), to.name()));
+    }
+
+    /// Play a one-shot rumble on the controller, such as
+    /// [`Effect::thump`]. Felt only while a pad is bound and the player has
+    /// rumble on; every request is kept in `changes` as `[rumble] thump`,
+    /// so a recording shows it either way.
+    pub fn rumble(&mut self, effect: Effect) {
+        self.controller.rumble(effect);
+    }
+
+    /// Keep the continuous rumble `name` going at `low` (left grip) and
+    /// `high` (right grip), 0.0 to 1.0. Call it every frame its cause
+    /// lasts; it stops on its own a few frames after the calls stop.
+    pub fn hold_rumble(&mut self, name: &'static str, low: f64, high: f64) {
+        self.controller.hold_rumble(name, low, high);
+    }
+
+    /// Stop every rumble now: a pause, a run ending early.
+    pub fn stop_rumble(&mut self) {
+        self.controller.stop_rumble();
+    }
+
+    /// Moves the rumble's `[rumble]` lines into `changes`. The app calls it
+    /// every frame.
+    pub(crate) fn note_rumble(&mut self) {
+        for line in self.controller.take_rumble_notes() {
+            log::debug!(target: crate::controller::rumble::RUMBLE_TARGET, "{line}");
+            self.note_change(line);
+        }
     }
 
     fn note_change(&mut self, line: String) {

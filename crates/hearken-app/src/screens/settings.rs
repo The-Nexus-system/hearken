@@ -52,6 +52,17 @@ fn toggle_controller<G: Game>(ctx: &mut Ctx<G>) {
     ctx.controller.set_enabled(on);
 }
 
+/// Rumble on or off; turning it on gives a short buzz so the player feels
+/// it work.
+fn toggle_rumble<G: Game>(ctx: &mut Ctx<G>) {
+    let on = !ctx.settings.controller.rumble;
+    ctx.settings.controller.rumble = on;
+    ctx.controller.set_rumble(on);
+    if on {
+        ctx.rumble(crate::controller::rumble::Effect::blip());
+    }
+}
+
 fn toggle_discord<G: Game>(ctx: &mut Ctx<G>) {
     let on = !ctx.settings.discord.enabled;
     ctx.set_discord_status(on);
@@ -205,7 +216,7 @@ fn builtin_category(id: &str) -> Option<&'static str> {
         "duck" => SOUND,
         _ if id.starts_with("volume.") => SOUND,
         "display" | "display_text" | "display_motion" | "display_contrast" => DISPLAY,
-        "keyboard" | "controller_buttons" | "controller" => CONTROLS,
+        "keyboard" | "controller_buttons" | "controller" | "rumble" => CONTROLS,
         "discord" | "online" => ONLINE,
         "updates" | "update_channel" | "update_at_start" => UPDATES,
         _ => return None,
@@ -642,6 +653,18 @@ impl<G: Game> Menu for SettingsScreen<G> {
             )
             .help("Whether the game listens to a game controller. Enter, Left or Right changes it.")
             .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_controller(ctx)),
+        ));
+        rows.push(SettingsRow::new(
+            "rumble",
+            MenuItem::new(
+                Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                    let on = ctx.settings.controller.rumble;
+                    format!("Rumble: {}", if on { "on" } else { "off" })
+                }),
+                |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, toggle_rumble),
+            )
+            .help("Whether the controller rumbles. Enter, Left or Right changes it.")
+            .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_rumble(ctx)),
         ));
 
         if ctx.discord.is_offered() {

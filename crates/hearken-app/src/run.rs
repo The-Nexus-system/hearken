@@ -158,6 +158,7 @@ pub fn run<G: Game>(game: G::Data, first: impl FnOnce() -> Box<dyn State<G>>) ->
         ctx.settings.controller.enabled,
         Some(shell.controller_factory()),
     );
+    ctx.controller.set_rumble(ctx.settings.controller.rumble);
     ctx.notices.extend(notice);
     ctx.notices.extend(sounds.notice);
     #[cfg(feature = "update")]

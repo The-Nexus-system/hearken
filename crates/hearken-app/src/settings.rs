@@ -200,16 +200,21 @@ impl Default for MenuSettings {
     }
 }
 
-/// Whether the game listens to a game controller.
+/// Whether the game listens to a game controller, and whether the
+/// controller rumbles.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct ControllerSettings {
     pub enabled: bool,
+    pub rumble: bool,
 }
 
 impl Default for ControllerSettings {
     fn default() -> Self {
-        ControllerSettings { enabled: true }
+        ControllerSettings {
+            enabled: true,
+            rumble: true,
+        }
     }
 }
 

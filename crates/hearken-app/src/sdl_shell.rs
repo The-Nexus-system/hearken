@@ -36,6 +36,7 @@ impl SdlShell {
     }
 
     pub fn new(title: &str) -> Result<Self, String> {
+        crate::controller::sdl::enable_playstation_rumble();
         let sdl = sdl2::init()?;
         let video = sdl.video()?;
         let mut window = video
