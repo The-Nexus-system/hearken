@@ -234,8 +234,12 @@ fn file_name(name: &str) -> String {
 
 /// `cargo build` for the target; returns the folder the program landed in.
 fn build_game(project: &Project, target: Target) -> Result<PathBuf, String> {
-    let installed =
-        capture(Command::new("rustup").args(["target", "list", "--installed"])).unwrap_or_default();
+    let installed = capture(
+        Command::new("rustup")
+            .args(["target", "list", "--installed"])
+            .current_dir(&project.dir),
+    )
+    .unwrap_or_default();
     if !installed.lines().any(|line| line.trim() == target.triple) {
         return Err(format!(
             "The Rust target {0} is not installed. Run: rustup target add {0}",
