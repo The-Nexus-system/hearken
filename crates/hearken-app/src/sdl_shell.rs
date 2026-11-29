@@ -366,6 +366,9 @@ pub fn translate_events(raw: Vec<Event>) -> Vec<InputEvent> {
                     key,
                     mods: mods_from(keymod),
                 });
+                // A phone's keyboard sends the press, the release and then
+                // the text, so a release keeps the press waiting for it.
+                continue;
             }
             Event::ControllerButtonDown { which, button, .. } => {
                 out.push(InputEvent::ControllerButtonDown {
