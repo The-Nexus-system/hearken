@@ -193,16 +193,24 @@ impl KeyDir {
         };
         let dir =
             std::env::temp_dir().join(format!("hearken-asc-{}-{}", std::process::id(), now()));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let key = dir.join(format!("AuthKey_{key_id}.p8"));
-        std::fs::write(&key, repair_pem(&text)).map_err(|e| e.to_string())?;
+        // Private from the start: the folder and the key are never readable
+        // by another user, even for a moment.
+        let mut folder = std::fs::DirBuilder::new();
+        let mut file = std::fs::OpenOptions::new();
+        file.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let only_me = |mode| std::fs::Permissions::from_mode(mode);
-            let _ = std::fs::set_permissions(&dir, only_me(0o700));
-            let _ = std::fs::set_permissions(&key, only_me(0o600));
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            folder.mode(0o700);
+            file.mode(0o600);
         }
+        folder.create(&dir).map_err(|e| e.to_string())?;
+        let key = dir.join(format!("AuthKey_{key_id}.p8"));
+        std::io::Write::write_all(
+            &mut file.open(&key).map_err(|e| e.to_string())?,
+            repair_pem(&text).as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
         Ok(KeyDir { dir, key })
     }
 }
