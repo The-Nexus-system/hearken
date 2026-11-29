@@ -139,7 +139,11 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
         (Some(_), false) => crate::ios_signing::Api::from_env()?,
         _ => None,
     };
-    let bundle_id = project.ios.bundle_id.as_deref().unwrap_or(&project.bundle_id);
+    let bundle_id = project
+        .ios
+        .bundle_id
+        .as_deref()
+        .unwrap_or(&project.bundle_id);
     if let (Some(api), Some(identity), None) = (&connect, &identity, &profile) {
         let keychain = env_trimmed(SIGN_KEYCHAIN_ENV);
         let path = work.join("profile.mobileprovision");
@@ -194,11 +198,7 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
     }
 
     sign(&app, identity.as_deref(), profile.as_deref(), &work)?;
-    let ipa = dist.join(format!(
-        "{}-{}-ios.ipa",
-        project.package,
-        project.version
-    ));
+    let ipa = dist.join(format!("{}-{}-ios.ipa", project.package, project.version));
     package_ipa(&app, &ipa, &work)?;
     println!(
         "Version {}, build {build}, {bundle_id}",
@@ -234,8 +234,8 @@ fn file_name(name: &str) -> String {
 
 /// `cargo build` for the target; returns the folder the program landed in.
 fn build_game(project: &Project, target: Target) -> Result<PathBuf, String> {
-    let installed = capture(Command::new("rustup").args(["target", "list", "--installed"]))
-        .unwrap_or_default();
+    let installed =
+        capture(Command::new("rustup").args(["target", "list", "--installed"])).unwrap_or_default();
     if !installed.lines().any(|line| line.trim() == target.triple) {
         return Err(format!(
             "The Rust target {0} is not installed. Run: rustup target add {0}",
@@ -314,7 +314,8 @@ fn stage_app(
     work: &Path,
 ) -> Result<(), String> {
     if app.exists() {
-        std::fs::remove_dir_all(app).map_err(|e| format!("Could not clear {}: {e}", app.display()))?;
+        std::fs::remove_dir_all(app)
+            .map_err(|e| format!("Could not clear {}: {e}", app.display()))?;
     }
     std::fs::create_dir_all(app).map_err(|e| e.to_string())?;
     copy(&built.join(&project.bin), &app.join(&project.bin))?;
@@ -343,7 +344,10 @@ fn stage_app(
     let mut info = info_plist(project, target, build);
     let icon = project.ios.icon.as_deref().or(project.icon.as_deref());
     match icon {
-        Some(icon) => merge(&mut info, compile_icon(project, &project.dir.join(icon), app, target, work)?),
+        Some(icon) => merge(
+            &mut info,
+            compile_icon(project, &project.dir.join(icon), app, target, work)?,
+        ),
         None => println!(
             "No icon: set icon = \"icon.png\" (1024 pixels square, no transparency) under \
              [package.metadata.hearken]. The App Store refuses an app without one."
@@ -553,7 +557,12 @@ fn sign(
     work: &Path,
 ) -> Result<(), String> {
     let mut cmd = Command::new("codesign");
-    cmd.args(["--force", "--timestamp=none", "--sign", identity.unwrap_or("-")]);
+    cmd.args([
+        "--force",
+        "--timestamp=none",
+        "--sign",
+        identity.unwrap_or("-"),
+    ]);
     if let (Some(_), Some(keychain)) = (identity, env_trimmed(SIGN_KEYCHAIN_ENV)) {
         cmd.arg("--keychain").arg(keychain);
     }
@@ -649,7 +658,10 @@ mod tests {
             info["UISupportedInterfaceOrientations~ipad"],
             json!(["UIInterfaceOrientationPortrait"])
         );
-        assert_eq!(info["CFBundleSupportedPlatforms"], json!(["iPhoneSimulator"]));
+        assert_eq!(
+            info["CFBundleSupportedPlatforms"],
+            json!(["iPhoneSimulator"])
+        );
     }
 
     #[test]
@@ -663,6 +675,8 @@ mod tests {
             upload: true,
             ..Options::default()
         };
-        assert!(release(&project, &options).unwrap_err().contains("Simulator"));
+        assert!(release(&project, &options)
+            .unwrap_err()
+            .contains("Simulator"));
     }
 }

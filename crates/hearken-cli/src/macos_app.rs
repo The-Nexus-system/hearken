@@ -252,6 +252,7 @@ mod tests {
             app_name: "Wicket's".into(),
             bundle_id: "net.example.wickets".into(),
             icon: None,
+            ios: crate::project::Ios::default(),
         }
     }
 

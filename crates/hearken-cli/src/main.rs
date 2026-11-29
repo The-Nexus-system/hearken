@@ -14,6 +14,8 @@
 //! a game's own workspace the name can be left out.
 
 mod doctor;
+mod ios;
+mod ios_signing;
 mod macos_app;
 mod macos_sign;
 mod new;
@@ -31,6 +33,9 @@ use project::Project;
 const USAGE: &str = "Usage: hearken new <name> [--template=menu|blank] [--title=TITLE]
        hearken play [game] [--download | --source]
        hearken release [game] [--channel=NAME] [--notes=FILE] [--label=NAME]
+       hearken release [game] --ios [--build=N] [--sign-identity=NAME]
+                              [--profile=FILE] [--upload]
+       hearken release [game] --ios --simulator [--udid=UDID] [--no-launch]
        hearken seal-key [game] [--print]
        hearken update-key [game] [--print]
        hearken doctor
@@ -49,6 +54,18 @@ release    builds the zip players get, without the agent server, into dist/,
            --label adds NAME to the file names, after the platform, so
            copies of one version built for several channels can share a
            GitHub release.
+           --ios builds the iPhone and iPad app instead, on a Mac with
+           Xcode: dist/<game>-<version>-ios.ipa, signed with
+           --sign-identity (or IOS_SIGN_IDENTITY) and the provisioning
+           profile in --profile (or IOS_PROVISIONING_PROFILE). With an App
+           Store Connect API key in ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8
+           the profile and the next build number are found for you, and
+           --upload sends the build to App Store Connect for TestFlight.
+           --build sets the build number. With no identity the app is
+           signed ad hoc, for a sideloading tool to sign again.
+           --ios --simulator builds for the Simulator, installs the app on
+           the booted one (or --udid) and starts it; --no-launch only
+           installs.
 seal-key   shows where a game's seal key is kept and its ID; --print shows
            the key itself, for a CI secret.
 update-key shows where a game's update key is kept and its public half;
@@ -110,6 +127,12 @@ fn main() -> ExitCode {
     let result = match (words.first().copied(), names.len(), game) {
         (Some("play" | "release" | "seal-key" | "update-key"), _, Err(e)) => Err(e),
         (Some("play"), 0 | 1, Ok(game)) => play(game, &flags),
+        (Some("release"), 0 | 1, Ok(game)) if flags.contains(&"--ios") => {
+            match ios_options(&flags) {
+                Some(options) => release_ios(game, &options),
+                None => Err(USAGE.to_string()),
+            }
+        }
         (Some("release"), 0 | 1, Ok(game)) => match release_options(&flags) {
             Some(options) => release_game(game, &options),
             None => Err(USAGE.to_string()),
@@ -207,6 +230,43 @@ fn release_options(flags: &[&str]) -> Option<release::Options> {
     options.notes = notes.map(PathBuf::from);
     options.label = label;
     Some(options)
+}
+
+/// The flags of `hearken release --ios`, each at most once; `None` for
+/// anything else.
+fn ios_options(flags: &[&str]) -> Option<ios::Options> {
+    let mut options = ios::Options::default();
+    let mut seen = Vec::new();
+    for flag in flags {
+        let (name, value) = match flag.split_once('=') {
+            Some((name, value)) if !value.is_empty() => (name, Some(value.to_string())),
+            Some(_) => return None,
+            None => (*flag, None),
+        };
+        if seen.contains(&name) {
+            return None;
+        }
+        seen.push(name);
+        match (name, value) {
+            ("--ios", None) => {}
+            ("--simulator", None) => options.simulator = true,
+            ("--upload", None) => options.upload = true,
+            ("--no-launch", None) => options.no_launch = true,
+            ("--udid", Some(value)) => options.udid = Some(value),
+            ("--build", Some(value)) => options.build = Some(value),
+            ("--sign-identity", Some(value)) => options.identity = Some(value),
+            ("--profile", Some(value)) => options.profile = Some(PathBuf::from(value)),
+            _ => return None,
+        }
+    }
+    Some(options)
+}
+
+fn release_ios(game: Option<Game>, options: &ios::Options) -> Result<(), String> {
+    let project = project_for(game)?;
+    let made = ios::release(&project, options)?;
+    println!("Made {}", made.display());
+    Ok(())
 }
 
 /// The game a command that does not play it is about. A release builds
@@ -600,6 +660,23 @@ mod tests {
         let labeled = release_options(&["--channel=alpha", "--label=for-alpha"]).unwrap();
         assert_eq!(labeled.label.as_deref(), Some("for-alpha"));
         assert_eq!(release_options(&["--label="]), None);
+    }
+
+    #[test]
+    fn release_for_ios_takes_its_own_flags() {
+        let options =
+            ios_options(&["--ios", "--build=42", "--sign-identity=ABC", "--upload"]).unwrap();
+        assert_eq!(options.build.as_deref(), Some("42"));
+        assert_eq!(options.identity.as_deref(), Some("ABC"));
+        assert!(options.upload && !options.simulator);
+        let sim = ios_options(&["--ios", "--simulator", "--udid=X", "--no-launch"]).unwrap();
+        assert!(sim.simulator && sim.no_launch);
+        assert_eq!(sim.udid.as_deref(), Some("X"));
+        assert_eq!(ios_options(&["--ios", "--channel=beta"]), None);
+        assert_eq!(ios_options(&["--ios", "--build="]), None);
+        assert_eq!(ios_options(&["--ios", "--upload", "--upload"]), None);
+        // Without --ios the release is the desktop one, flags unchanged.
+        assert_eq!(release_options(&["--simulator"]), None);
     }
 
     #[test]
