@@ -222,13 +222,15 @@ impl<G: Game> App<G> {
                 .iter()
                 .any(|action| self.ctx.bindings.gestures(*action).contains(&g))
         };
+        // The hold itself is what is held, so `action_held` is true and the
+        // lift reaches the screen even when the hold arrives as its flick.
+        if gesture.is_hold() && !repeat {
+            self.ctx.touch.held = Some(gesture);
+        }
         let gesture = match gesture.as_flick() {
             Some(flick) if mode == TouchMode::Play && bound && !exact(gesture) => flick,
             _ => gesture,
         };
-        if gesture.is_hold() && !repeat {
-            self.ctx.touch.held = Some(gesture);
-        }
         if let Some(top) = self.states.last_mut() {
             top.handle_input(&mut self.ctx, &InputEvent::Gesture { gesture, repeat });
         }

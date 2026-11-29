@@ -310,6 +310,18 @@ pub fn touch_wording(help: &str) -> String {
     if help == crate::menu::DEFAULT_INTRO_HELP {
         return crate::menu::TOUCH_INTRO_HELP.to_string();
     }
+    // A text field's keys, which no menu gesture list covers.
+    const FIELD_KEYS: &str = "Type, then press Enter. Left and Right review what you have \
+         typed, Home and End jump to the start or end, and Up reads it all.";
+    const FIELD_TOUCH: &str = "Type, then double tap. Flick down and up to review what you \
+         have typed. Flick right to read it all.";
+    let reworded;
+    let help = if help.contains(FIELD_KEYS) {
+        reworded = help.replace(FIELD_KEYS, FIELD_TOUCH);
+        reworded.as_str()
+    } else {
+        help
+    };
     // Longest first, so "Up and Down" is not read as two keys.
     const KEYS: &[(&str, &str)] = &[
         (
@@ -1093,6 +1105,11 @@ mod tests {
             (
                 "Left and Right change how fast the game speaks.",
                 "Flicks down and up change how fast the game speaks.",
+            ),
+            (
+                crate::screens::text_entry::INSTRUCTIONS,
+                "Type, then double tap. Flick down and up to review what you have typed. \
+                 Flick right to read it all. A two-finger flick down cancels.",
             ),
             (
                 "Press Enter to hear this topic.",

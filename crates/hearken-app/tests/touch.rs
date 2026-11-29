@@ -274,11 +274,17 @@ fn a_swipe_and_hold_with_no_action_of_its_own_repeats_its_flick() {
         gesture: Gesture::HOLD_UP,
         repeat: true,
     });
+    assert!(h.app.ctx.action_held(T::Horn));
+    assert_eq!(h.app.ctx.held_gesture(), Some(Gesture::HOLD_UP));
     h.lift(Gesture::HOLD_UP);
     assert!(!h.app.ctx.action_held(T::Horn));
     assert_eq!(
         take_log(&mut h.app.ctx),
-        ["flick_up -> Some(Horn)", "flick_up again -> Some(Horn)"]
+        [
+            "flick_up -> Some(Horn)",
+            "flick_up again -> Some(Horn)",
+            "hold_up ends -> Some(Horn)",
+        ]
     );
 }
 

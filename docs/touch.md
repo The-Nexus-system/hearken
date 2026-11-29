@@ -93,6 +93,8 @@ impl State<MyGame> for Round {
   lasts. `ctx.action_released(event)` answers when the fingers lift.
 - An action bound to a flick also answers to the swipe and hold in that
   direction, as repeats, unless another action has the hold.
+  `ctx.action_held(action)` is true while that hold lasts and
+  `ctx.action_released(event)` answers its lift.
 - In play, a two-finger flick down still presses Escape and a two-finger
   flick up still presses F1, unless the game binds those gestures itself. A
   two-finger tap always stops speech and cannot be bound.
