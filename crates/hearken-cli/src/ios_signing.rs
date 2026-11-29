@@ -195,6 +195,7 @@ impl KeyDir {
             std::env::temp_dir().join(format!("hearken-asc-{}-{}", std::process::id(), now()));
         // Private from the start: the folder and the key are never readable
         // by another user, even for a moment.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut folder = std::fs::DirBuilder::new();
         let mut file = std::fs::OpenOptions::new();
         file.write(true).create_new(true);
