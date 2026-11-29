@@ -649,6 +649,10 @@ impl<G: Game> Ctx<G> {
     /// Play a haptic on a phone, unless the player turned haptics off.
     pub fn haptic(&mut self, kind: crate::touch::Haptic) {
         if self.settings.touch.haptics {
+            // Tests read this; in play it only keeps the latest few.
+            if self.touch.haptics.len() >= 64 {
+                self.touch.haptics.remove(0);
+            }
             self.touch.haptics.push(kind);
             crate::platform::haptic(kind);
         }
