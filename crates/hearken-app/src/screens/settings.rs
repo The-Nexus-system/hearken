@@ -54,6 +54,9 @@ fn toggle_controller<G: Game>(ctx: &mut Ctx<G>) {
 
 fn toggle_haptics<G: Game>(ctx: &mut Ctx<G>) {
     ctx.settings.touch.haptics = !ctx.settings.touch.haptics;
+    // A phone closes a game from the app switcher, with no way back out
+    // of Settings first.
+    ctx.save_settings();
 }
 
 fn toggle_discord<G: Game>(ctx: &mut Ctx<G>) {
