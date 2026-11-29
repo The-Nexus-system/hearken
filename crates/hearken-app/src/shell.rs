@@ -13,6 +13,9 @@ pub trait Shell {
     fn render_scene(&mut self, scene: &crate::visuals::Scene) {
         self.render(&scene.lines);
     }
+    /// Whether the top screen takes typed text. A phone raises its
+    /// on-screen keyboard while it does; a desktop does nothing.
+    fn set_text_input(&mut self, _on: bool) {}
     /// Sleep out the rest of the frame and return the seconds since the
     /// previous call.
     fn frame(&mut self) -> f64;

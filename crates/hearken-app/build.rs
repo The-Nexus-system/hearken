@@ -17,6 +17,48 @@ use std::path::PathBuf;
 fn main() {
     link_prism();
     stage_vendored_sdl2();
+    build_ios_shim();
+}
+
+/// iPhone and iPad: compile the UIKit shim (the VoiceOver touch area, the
+/// scene, the sound session; see `ios/`) and link the frameworks it, SDL2
+/// and Prism import. A library named here reaches the game's final link;
+/// clang's runtime is a link argument, which the `hearken` crate passes on.
+fn build_ios_shim() {
+    let sources = ["ios/hk_touch.m", "ios/hk_window.m", "ios/hk_lifecycle.m"];
+    for source in sources {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("ios") {
+        return;
+    }
+    cc::Build::new()
+        .files(sources)
+        .flag("-fobjc-arc")
+        .flag("-fmodules")
+        .compile("hearken_ios");
+    for framework in [
+        "Foundation",
+        "UIKit",
+        "AVFoundation",
+        "AudioToolbox",
+        "CoreAudio",
+        "CoreBluetooth",
+        "CoreFoundation",
+        "CoreGraphics",
+        "CoreHaptics",
+        "CoreMotion",
+        "GameController",
+        "Metal",
+        "OpenGLES",
+        "QuartzCore",
+        "Security",
+    ] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    println!("cargo:rustc-link-lib=objc");
+    println!("cargo:rustc-link-lib=iconv");
+    println!("cargo:rustc-link-lib=c++");
 }
 
 /// Prism's link arguments, worked out by hearken-speech, for this crate's
