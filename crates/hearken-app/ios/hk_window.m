@@ -180,6 +180,9 @@ void hk_refresh_orientations(void) {
     if (@available(iOS 16.0, *)) {
         [controller setNeedsUpdateOfSupportedInterfaceOrientations];
     } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         [UIViewController attemptRotationToDeviceOrientation];
+#pragma clang diagnostic pop
     }
 }

@@ -85,7 +85,7 @@ fn stage_vendored_sdl2() {
         // macOS and Linux are not vendored on purpose: SDL2 is compiled in
         // statically there (see Cargo.toml), so there is nothing missing and
         // nothing to warn about.
-        if os != "macos" && os != "linux" {
+        if !matches!(os.as_str(), "macos" | "linux" | "ios" | "android") {
             println!("cargo:warning=hearken-app: no vendored SDL2 for {os}-{arch} under vendor/sdl2; expecting a system SDL2");
         }
         return;
