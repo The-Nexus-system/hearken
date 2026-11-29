@@ -405,6 +405,8 @@ pub struct TouchState {
     pub(crate) held: Option<Gesture>,
     /// Haptics asked for since the last frame, for tests and the shell.
     pub(crate) haptics: Vec<Haptic>,
+    /// The key being dispatched was made by a gesture, not a keyboard.
+    pub(crate) pressing_for_gesture: bool,
 }
 
 /// The recognizer's thresholds. Distances are in points (1/160 inch on

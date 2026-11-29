@@ -212,12 +212,14 @@ impl<G: Game> App<G> {
             if repeat && matches!(key, Key::Escape | Key::F1 | Key::Return) {
                 return;
             }
+            self.ctx.touch.pressing_for_gesture = true;
             self.dispatch(&InputEvent::KeyDown {
                 key,
                 mods: Mods::NONE,
                 text: None,
                 repeat,
             });
+            self.ctx.touch.pressing_for_gesture = false;
             return;
         }
         // A hold the game gave no action of its own is its flick's action
