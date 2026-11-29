@@ -317,8 +317,9 @@ fn next_build(builds: &[(String, String)], version: &str) -> Result<u64, String>
                 ));
             }
         }
-        if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
-            highest = highest.max(number.parse().unwrap_or(0));
+        // A dotted build such as 5.2 is passed by the next whole number, 6.
+        if let Some(Some(&lead)) = version_key(number).as_ref().map(|parts| parts.first()) {
+            highest = highest.max(lead);
         }
     }
     Ok(highest + 1)
@@ -655,9 +656,13 @@ mod tests {
                 &builds(&[("1.0.0", "7"), ("0.9.0", "12"), ("1.0.0", "2026.1")]),
                 "1.0.0"
             ),
-            Ok(13)
+            Ok(2027)
         );
         assert!(next_build(&builds(&[("1.1.0", "3")]), "1.0.9").is_err());
+        assert_eq!(
+            next_build(&builds(&[("1.0.0", "4"), ("1.0.0", "5.2")]), "1.0.0"),
+            Ok(6)
+        );
     }
 
     #[test]
