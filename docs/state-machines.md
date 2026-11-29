@@ -165,6 +165,14 @@ incoming line (`[chat] line 4: waiting -> said`), an outgoing line
 in`). Each has its table in the module docs of `chat.rs` and
 `screens/chat.rs`.
 
+Controller rumble follows it: `hearken::rumble::RumbleState` (`off`, `no
+pad`, `still`, `running`) changes only in `Rumble::set_state`, and each
+frame's mix is answered as a `MotorCommand` the controller manager passes
+to the pad. Every change and every effect a game asks for lands in
+`Ctx::changes` as `[rumble] still -> running` or `[rumble] thump`, so a
+play-test recording shows what the pad felt even with no pad attached.
+`Headless::rumbles()` reads them in tests, and `Headless::connect_pad()`
+hands back the fake pad's motor calls.
 ## Testing phases
 
 `Headless` reads the record:

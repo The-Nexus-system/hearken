@@ -9,7 +9,7 @@ use hearken_audio::{Audio, MemoryClips, Recorder, RecordingBackend};
 use hearken_speech::{CaptureSpeech, SharedCapture};
 
 use crate::app::App;
-use crate::controller::fakes::FakePad;
+use crate::controller::fakes::{FakePad, MotorCall};
 use crate::ctx::Ctx;
 use crate::game::Game;
 use crate::input::{InputEvent, Key};
@@ -84,6 +84,12 @@ impl<G: Game> Headless<G> {
         self.changes_of("[screen] ")
     }
 
+    /// Rumble changes since the last `clear`: each effect asked for and
+    /// each state change, as `"thump"`, `"still -> running"`.
+    pub fn rumbles(&self) -> Vec<String> {
+        self.changes_of("[rumble] ")
+    }
+
     fn changes_of(&self, prefix: &str) -> Vec<String> {
         self.changes()
             .iter()
@@ -98,11 +104,14 @@ impl<G: Game> Headless<G> {
     }
 
     /// Bind a fake controller as instance 0, the id `InputEvent::button`
-    /// sends.
-    pub fn connect_pad(&mut self) {
+    /// sends. Returns the pad's motor calls, to read what it felt.
+    pub fn connect_pad(&mut self) -> Rc<RefCell<Vec<MotorCall>>> {
+        let pad = FakePad::new(0);
+        let motors = Rc::clone(&pad.motors);
         let controller = &mut self.app.ctx.controller;
-        controller.bind_device(Box::new(FakePad::new(0)), "test pad");
+        controller.bind_device(Box::new(pad), "test pad");
         controller.set_id_pending(false);
+        motors
     }
 
     /// One key press, then the rest of that frame.
