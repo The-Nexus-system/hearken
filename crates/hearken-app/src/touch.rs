@@ -240,10 +240,9 @@ impl Gesture {
             other => {
                 if let Some(direction) = other.strip_prefix("flick_") {
                     Gesture::flick_with(fingers, Direction::parse(direction)?)
-                } else if let Some(direction) = other.strip_prefix("hold_") {
-                    Gesture::hold_with(fingers, Some(Direction::parse(direction)?))
                 } else {
-                    return None;
+                    let direction = other.strip_prefix("hold_")?;
+                    Gesture::hold_with(fingers, Some(Direction::parse(direction)?))
                 }
             }
         })

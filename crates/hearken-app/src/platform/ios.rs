@@ -99,9 +99,14 @@ thread_local! {
     /// The game's main, kept for SDL to call once UIKit has launched: a
     /// pointer to the `Option<F>` on `launch`'s stack, and the function
     /// that knows `F`.
-    static MAIN: std::cell::Cell<Option<(*mut std::ffi::c_void, unsafe fn(*mut std::ffi::c_void) -> i32)>> =
-        const { std::cell::Cell::new(None) };
+    static MAIN: std::cell::Cell<Option<Main>> = const { std::cell::Cell::new(None) };
 }
+
+/// Where the game's main is, and the function that runs it.
+type Main = (
+    *mut std::ffi::c_void,
+    unsafe fn(*mut std::ffi::c_void) -> i32,
+);
 
 /// # Safety
 /// `slot` must point to a live `Option<F>`.
