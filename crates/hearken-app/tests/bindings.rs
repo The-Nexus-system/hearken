@@ -687,3 +687,29 @@ fn a_table_can_be_built_from_moves_and_read_back_in_order() {
     assert_eq!(b.pad_override(T::Horn), Some(PadChord::plain(B::Start)));
     assert_eq!(b.pad_override(T::Jump), None);
 }
+
+#[test]
+fn a_flick_while_listening_for_a_key_is_refused_and_a_key_still_lands() {
+    use hearken_app::Gesture;
+    let mut h = shortcuts(BindingDevice::Keyboard);
+    h.press(Key::Return);
+    h.clear();
+    h.gesture(Gesture::FLICK_RIGHT);
+    assert_eq!(
+        h.spoken(),
+        ["A gesture is not a keyboard shortcut. Press a key on the keyboard. A two-finger flick down keeps Space."]
+    );
+    h.clear();
+    h.press(Key::Z);
+    assert_eq!(h.spoken(), ["Jump is now Z."]);
+}
+
+#[test]
+fn a_two_finger_flick_down_while_listening_keeps_the_key() {
+    use hearken_app::Gesture;
+    let mut h = shortcuts(BindingDevice::Keyboard);
+    h.press(Key::Return);
+    h.clear();
+    h.gesture(Gesture::TWO_FINGER_FLICK_DOWN);
+    assert_eq!(h.spoken(), ["Kept Space."]);
+}

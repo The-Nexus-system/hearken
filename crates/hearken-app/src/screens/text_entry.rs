@@ -184,7 +184,12 @@ impl<G: Game> State<G> for TextEntryScreen<G> {
             (false, true) => self.label.clone(),
             (false, false) => format!("{}: {}", self.label, self.text()),
         };
-        let parts = [self.heading.as_str(), field.as_str(), &self.instructions];
+        let instructions = if ctx.uses_touch() {
+            crate::touch::touch_wording(&self.instructions)
+        } else {
+            self.instructions.clone()
+        };
+        let parts = [self.heading.as_str(), field.as_str(), &instructions];
         let line = parts
             .iter()
             .filter(|p| !p.trim().is_empty())
@@ -229,7 +234,7 @@ impl<G: Game> State<G> for TextEntryScreen<G> {
         }
     }
 
-    fn lines(&self, _ctx: &Ctx<G>) -> Vec<String> {
+    fn lines(&self, ctx: &Ctx<G>) -> Vec<String> {
         let before: String = self.chars[..self.cursor].iter().collect();
         let after: String = self.chars[self.cursor..].iter().collect();
         let field = if self.label.is_empty() {
@@ -241,7 +246,11 @@ impl<G: Game> State<G> for TextEntryScreen<G> {
             self.heading.clone(),
             String::new(),
             field,
-            self.instructions.clone(),
+            if ctx.uses_touch() {
+                crate::touch::touch_wording(&self.instructions)
+            } else {
+                self.instructions.clone()
+            },
         ]
     }
 

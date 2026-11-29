@@ -13,7 +13,7 @@ const PORTABLE_MARKER: &str = "portable.txt";
 
 /// The folder the engine reads sounds from, which `pack = true` ships as
 /// `sounds.pak`.
-const SOUNDS: &str = "sounds";
+pub(crate) const SOUNDS: &str = "sounds";
 
 /// The variable `hearken-pack`'s build script reads the release's key from.
 const PACK_KEY_VAR: &str = "HEARKEN_PACK_KEY";
@@ -241,7 +241,7 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
 /// The update identity a release is built with. Empty, every variable is
 /// still set, so none in the developer's shell reaches a release.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct UpdateIdentity {
+pub(crate) struct UpdateIdentity {
     key: String,
     game: String,
     version: String,
@@ -409,7 +409,7 @@ fn make_archive(dist: &Path, stem: &str) -> Result<PathBuf, String> {
 /// The keys, rules ID and update identity a release's build gets: all
 /// always set, empty when unused, so none in the developer's shell reaches
 /// a release.
-fn key_env<'a>(
+pub(crate) fn key_env<'a>(
     pack: &'a str,
     seal: &'a str,
     rules: &'a str,
@@ -446,7 +446,7 @@ fn rules_file_name(package: &str, version: &str, id: &str) -> String {
 
 /// Refuses a packed release of a game whose Hearken predates sound packs:
 /// its program could not read `sounds.pak` and would play no sounds.
-fn engine_reads_packs(dir: &Path) -> Result<(), String> {
+pub(crate) fn engine_reads_packs(dir: &Path) -> Result<(), String> {
     let lock = std::fs::read_to_string(dir.join("Cargo.lock")).unwrap_or_default();
     if lock.contains("name = \"hearken-pack\"") {
         Ok(())
@@ -462,7 +462,7 @@ fn engine_reads_packs(dir: &Path) -> Result<(), String> {
 /// Writes `sounds` into the stage as `sounds.pak`, checks it opens with
 /// `key`, and copies any file in it that is not a sound (credits, say) loose
 /// into the stage's `sounds` folder.
-fn pack(sounds: &Path, stage: &Path, key: &[u8; 32]) -> Result<(), String> {
+pub(crate) fn pack(sounds: &Path, stage: &Path, key: &[u8; 32]) -> Result<(), String> {
     let out = stage.join(hearken_pack::FILE_NAME);
     let written = hearken_pack::write(sounds, &out, key)
         .map_err(|e| format!("Could not pack {}: {e}", sounds.display()))?;
@@ -604,7 +604,7 @@ fn vc_arch(arch: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Copies a file, or a folder and everything in it.
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("Could not copy {}: {e}", from.display());
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(fail)?;

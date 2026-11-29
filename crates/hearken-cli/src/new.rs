@@ -87,9 +87,13 @@ impl Names {
 }
 
 /// `template/`, compiled in.
-const MENU: [(&str, &str); 8] = [
+const MENU: [(&str, &str); 9] = [
     ("build.rs", include_str!("../../../template/build.rs")),
     ("help.md", include_str!("../../../template/help.md")),
+    (
+        "help_touch.md",
+        include_str!("../../../template/help_touch.md"),
+    ),
     ("src/main.rs", include_str!("../../../template/src/main.rs")),
     ("src/lib.rs", include_str!("../../../template/src/lib.rs")),
     (

@@ -163,3 +163,45 @@ fn starting_a_session_keeps_the_last_log_as_prev() {
     let prev = std::fs::read_to_string(dir.path().join("session.log.prev")).unwrap();
     assert_eq!(prev, "second", "the one before is replaced");
 }
+
+#[test]
+fn text_after_a_release_still_joins_its_press() {
+    let raw = vec![
+        Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: Some(Keycode::A),
+            scancode: None,
+            keymod: Mod::NOMOD,
+            repeat: false,
+        },
+        Event::KeyUp {
+            timestamp: 0,
+            window_id: 0,
+            keycode: Some(Keycode::A),
+            scancode: None,
+            keymod: Mod::NOMOD,
+            repeat: false,
+        },
+        Event::TextInput {
+            timestamp: 0,
+            window_id: 0,
+            text: "a".to_string(),
+        },
+    ];
+    assert_eq!(
+        translate_events(raw),
+        [
+            InputEvent::KeyDown {
+                key: Key::A,
+                mods: Mods::NONE,
+                text: Some('a'),
+                repeat: false
+            },
+            InputEvent::KeyUp {
+                key: Key::A,
+                mods: Mods::NONE
+            },
+        ]
+    );
+}
