@@ -69,6 +69,9 @@ impl State<HelloGame> for Start {
         TouchMode::Play
     }
 
+    /// Escape quits here, and switching apps on a phone must not.
+    fn app_paused(&mut self, _ctx: &mut Ctx<HelloGame>) {}
+
     fn handle_input(&mut self, ctx: &mut Ctx<HelloGame>, event: &InputEvent) {
         if event.is_repeat() {
             return;
