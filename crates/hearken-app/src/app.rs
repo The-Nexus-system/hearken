@@ -207,6 +207,11 @@ impl<G: Game> App<G> {
             TouchMode::Play => system_key(gesture),
         };
         if let Some(key) = key {
+            // A hold repeats a move, never a choice, a way back or help:
+            // the screen under the one it closed would take the repeat.
+            if repeat && matches!(key, Key::Escape | Key::F1 | Key::Return) {
+                return;
+            }
             self.dispatch(&InputEvent::KeyDown {
                 key,
                 mods: Mods::NONE,
