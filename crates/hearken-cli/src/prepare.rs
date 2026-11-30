@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn env_lines_are_taken_and_the_rest_shown() {
         let (env, shown) = read_output(
-            "Secrets: matching branch.\nhearken:env=GAME_MODE=full\nhearken:env=EMPTY=\n\
+            "Fetched the extra files.\nhearken:env=GAME_MODE=full\nhearken:env=EMPTY=\n\
              hearken:env==bad\nhearken:env=nothing\nDone.\n",
         );
         assert_eq!(
@@ -131,7 +131,7 @@ mod tests {
                 ("EMPTY".to_string(), String::new()),
             ]
         );
-        assert_eq!(shown, vec!["Secrets: matching branch.", "Done."]);
+        assert_eq!(shown, vec!["Fetched the extra files.", "Done."]);
     }
 
     #[test]
