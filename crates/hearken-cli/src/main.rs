@@ -24,6 +24,7 @@ mod project;
 mod release;
 mod rules_module;
 mod seal_key;
+mod update;
 mod update_key;
 
 use std::path::{Path, PathBuf};
@@ -39,6 +40,7 @@ const USAGE: &str = "Usage: hearken new <name> [--template=menu|blank] [--title=
        hearken release [game] --ios --simulator [--udid=UDID] [--no-launch]
        hearken seal-key [game] [--print]
        hearken update-key [game] [--print]
+       hearken update [game]
        hearken doctor
 
 new        makes a game in a new folder called <name> (lowercase, hyphens):
@@ -72,6 +74,9 @@ seal-key   shows where a game's seal key is kept and its ID; --print shows
            the key itself, for a CI secret.
 update-key shows where a game's update key is kept and its public half;
            --print shows the secret, for a CI secret.
+update     moves the game to the latest Hearken: every Hearken pin in its
+           Cargo.toml files and Cargo.lock. hearken play says when a game
+           is behind but never moves the pin itself.
 doctor     checks that this computer has what building a game from source
            needs, and says how to get what is missing.
 
@@ -230,7 +235,7 @@ fn main() -> ExitCode {
         }
     };
     let result = match (words.first().copied(), names.len(), game) {
-        (Some("play" | "release" | "seal-key" | "update-key"), _, Err(e)) => Err(e),
+        (Some("play" | "release" | "seal-key" | "update-key" | "update"), _, Err(e)) => Err(e),
         (Some("play"), 0 | 1, Ok(game)) if platform == Platform::Ios => match flags[..] {
             ["--ios"] => {
                 let options = ios::Options {
@@ -257,6 +262,9 @@ fn main() -> ExitCode {
         }
         (Some("update-key"), 0 | 1, Ok(game)) if matches!(flags[..], [] | ["--print"]) => {
             show_update_key(game, !flags.is_empty())
+        }
+        (Some("update"), 0 | 1, Ok(game)) if flags.is_empty() => {
+            project_for(game).and_then(|project| update::run(&project.dir))
         }
         (Some("doctor"), 0, _) if flags.is_empty() => doctor::run(),
         // A new game's name is neither a folder nor a repository yet.
@@ -294,12 +302,14 @@ fn play(game: Option<Game>, flags: &[&str]) -> Result<(), String> {
         (None, true) => {
             // The game being worked on here: built as it is, no pull.
             let project = Project::load(Path::new("."), None)?;
+            update::note(&project.dir);
             project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (project.dir.clone(), project.exe(), project.package)
         }
         (Some(Game::Folder(dir)), true) => {
             let project = Project::load(&dir, None)?;
+            update::note(&project.dir);
             project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (project.dir.clone(), project.exe(), project.package)
@@ -307,6 +317,7 @@ fn play(game: Option<Game>, flags: &[&str]) -> Result<(), String> {
         (Some(Game::Repo(repo)), true) => {
             let dir = checkout(&repo, true)?;
             let project = Project::load(&dir, None)?;
+            update::note(&project.dir);
             project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (dir, project.exe(), project.package)
