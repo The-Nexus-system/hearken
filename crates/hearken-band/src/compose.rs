@@ -471,20 +471,21 @@ impl Song {
                     let mut run: Vec<i32> = base.clone();
                     run.extend(base.iter().map(|n| n + 12).filter(|n| *n <= c.high));
                     if run.is_empty() {
-                        return Vec::new();
+                        Vec::new()
+                    } else {
+                        let down = r.chance(0.4);
+                        if down {
+                            run.reverse();
+                        }
+                        (0..8)
+                            .map(|i| Note {
+                                beat: i as f32 * 0.5,
+                                len: 0.45,
+                                midi: run[i % run.len()],
+                                vel: if i % 2 == 0 { 0.62 } else { 0.5 },
+                            })
+                            .collect()
                     }
-                    let down = r.chance(0.4);
-                    if down {
-                        run.reverse();
-                    }
-                    (0..8)
-                        .map(|i| Note {
-                            beat: i as f32 * 0.5,
-                            len: 0.45,
-                            midi: run[i % run.len().max(1)],
-                            vel: if i % 2 == 0 { 0.62 } else { 0.5 },
-                        })
-                        .collect()
                 }
                 Play::Lead => section.tune.get(bar).cloned().unwrap_or_default(),
                 Play::Counter => section.counter.get(bar).cloned().unwrap_or_default(),

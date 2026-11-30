@@ -255,7 +255,7 @@ impl<G: Game> PlayerScreen<G> {
     }
 
     fn report(&mut self, ctx: &mut Ctx<G>) {
-        if self.step != Step::Idle {
+        if matches!(self.step, Step::Setting(_, _) | Step::Reporting(_)) {
             ctx.say("Still asking.");
             return;
         }
