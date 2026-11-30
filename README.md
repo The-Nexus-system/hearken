@@ -223,7 +223,10 @@ hearken play orinks-games/Freight-Fate
 ```
 
 Inside a game's own folder, `hearken play` alone builds and starts the
-copy you are in, changes and all. Each game's README has its own build
+copy you are in, changes and all. When the game uses an older Hearken than
+the latest, `hearken play` says so in one line. `hearken update` moves it:
+every Hearken pin in the game's `Cargo.toml` files and its `Cargo.lock` go
+to the newest Hearken. Build and play, then commit both files. Each game's README has its own build
 notes, such as Freight Fate's
 [Run from source](https://github.com/orinks-games/Freight-Fate#run-from-source).
 A private game's repository needs your git credentials, as any `git clone`
