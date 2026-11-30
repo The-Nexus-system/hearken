@@ -133,6 +133,15 @@ impl<G: Game> BindingsScreen<G> {
         }
     }
 
+    fn refuse_gesture(&mut self, ctx: &mut Ctx<G>, action: G::Action) {
+        ctx.play_ui(UiSound::Error);
+        let current = self.current_name(ctx, action);
+        ctx.say(format!(
+            "A gesture is not a keyboard shortcut. Press a key on the keyboard. \
+             A two-finger flick down keeps {current}."
+        ));
+    }
+
     fn capture_key(&mut self, ctx: &mut Ctx<G>, action: G::Action, key: Key, mods: Mods) {
         if matches!(
             key,
@@ -235,6 +244,10 @@ impl<G: Game> Menu for BindingsScreen<G> {
         items
     }
 
+    fn takes_text(&self) -> bool {
+        self.capturing.is_some()
+    }
+
     fn handle_input(&mut self, ctx: &mut Ctx<G>, event: &InputEvent) {
         let Some(action) = self.capturing else {
             return menu_input(self, ctx, event);
@@ -249,6 +262,12 @@ impl<G: Game> Menu for BindingsScreen<G> {
                     key: Key::Escape, ..
                 },
             ) => self.keep(ctx, action),
+            // A flick or tap pressed this key: it is not a shortcut.
+            (BindingDevice::Keyboard, InputEvent::KeyDown { .. })
+                if ctx.touch.pressing_for_gesture =>
+            {
+                self.refuse_gesture(ctx, action)
+            }
             (BindingDevice::Keyboard, InputEvent::KeyDown { key, mods, .. }) => {
                 self.capture_key(ctx, action, *key, *mods)
             }

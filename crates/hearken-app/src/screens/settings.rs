@@ -63,6 +63,13 @@ fn toggle_rumble<G: Game>(ctx: &mut Ctx<G>) {
     }
 }
 
+fn toggle_haptics<G: Game>(ctx: &mut Ctx<G>) {
+    ctx.settings.touch.haptics = !ctx.settings.touch.haptics;
+    // A phone closes a game from the app switcher, with no way back out
+    // of Settings first.
+    ctx.save_settings();
+}
+
 fn toggle_discord<G: Game>(ctx: &mut Ctx<G>) {
     let on = !ctx.settings.discord.enabled;
     ctx.set_discord_status(on);
@@ -216,8 +223,8 @@ fn builtin_category(id: &str) -> Option<&'static str> {
         "duck" => SOUND,
         _ if id.starts_with("volume.") => SOUND,
         "display" | "display_text" | "display_motion" | "display_contrast" => DISPLAY,
-        "keyboard" | "controller_buttons" | "controller" | "rumble" => CONTROLS,
-        "discord" | "online" => ONLINE,
+        "keyboard" | "controller_buttons" | "controller" | "rumble" | "haptics" => CONTROLS,
+        "discord" | "online" | "chat" => ONLINE,
         "updates" | "update_channel" | "update_at_start" => UPDATES,
         _ => return None,
     })
@@ -667,6 +674,24 @@ impl<G: Game> Menu for SettingsScreen<G> {
             .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_rumble(ctx)),
         ));
 
+        if crate::platform::MOBILE {
+            rows.push(SettingsRow::new(
+                "haptics",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        let on = ctx.settings.touch.haptics;
+                        format!("Haptics: {}", if on { "on" } else { "off" })
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, toggle_haptics),
+                )
+                .help(
+                    "Whether the phone taps back when a gesture lands. \
+                     Enter, Left or Right changes it.",
+                )
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_haptics(ctx)),
+            ));
+        }
+
         if ctx.discord.is_offered() {
             rows.push(SettingsRow::new(
                 "discord",
@@ -718,6 +743,29 @@ impl<G: Game> Menu for SettingsScreen<G> {
                         ctx.online.site()
                     )
                 })),
+            ));
+        }
+
+        #[cfg(feature = "online")]
+        if ctx.rooms.is_offered() && G::chat().is_some() {
+            fn step_chat<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
+                ctx.settings.online.chat = ctx.settings.online.chat.stepped(delta);
+                ctx.save_settings();
+            }
+            rows.push(SettingsRow::new(
+                "chat",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        format!("Chat: {}", ctx.settings.online.chat.spoken())
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_chat(ctx, 1)),
+                )
+                .help(
+                    "How other players' lines reach you in a game: spoken as they come, a sound for \
+                     each, or nothing. Reading the chat back works either way. Enter, Left or Right \
+                     changes it.",
+                )
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_chat(ctx, delta)),
             ));
         }
 
