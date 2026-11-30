@@ -253,6 +253,7 @@ mod tests {
             bundle_id: "net.example.wickets".into(),
             icon: None,
             ios: crate::project::Ios::default(),
+            prepare: Vec::new(),
         }
     }
 
