@@ -55,6 +55,9 @@ pub struct Settings<GS> {
     pub updates: UpdateSettings,
     #[serde(default, skip_serializing_if = "ReportSettings::is_default")]
     pub reports: ReportSettings,
+    /// The touch screen, on a phone or tablet.
+    #[serde(default, skip_serializing_if = "TouchSettings::is_default")]
+    pub touch: TouchSettings,
     #[serde(default)]
     pub game: GS,
 }
@@ -73,8 +76,29 @@ impl<GS: Default> Default for Settings<GS> {
             discord: DiscordSettings::default(),
             updates: UpdateSettings::default(),
             reports: ReportSettings::default(),
+            touch: TouchSettings::default(),
             game: GS::default(),
         }
+    }
+}
+
+/// The touch screen, on a phone or tablet.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct TouchSettings {
+    /// Whether gestures are answered with a haptic. On by default.
+    pub haptics: bool,
+}
+
+impl Default for TouchSettings {
+    fn default() -> Self {
+        TouchSettings { haptics: true }
+    }
+}
+
+impl TouchSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 

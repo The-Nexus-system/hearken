@@ -84,6 +84,9 @@ pub struct Ctx<G: Game> {
     /// The game's controls, with the player's changes. Change them through
     /// `KeyBindings::set_chord` and friends, then `save_bindings`.
     pub bindings: KeyBindings<G::Action>,
+    /// The touch screen: whether the player is on it, and the hold in
+    /// progress.
+    pub(crate) touch: crate::touch::TouchState,
     pub running: bool,
     /// Every line spoken this run, newest last. Event lines start `[event] `.
     pub transcript: Vec<String>,
@@ -195,6 +198,10 @@ impl<G: Game> Ctx<G> {
             held: HeldKeys::default(),
             controller,
             bindings,
+            touch: crate::touch::TouchState {
+                active: crate::platform::MOBILE && !crate::platform::hardware_keyboard(),
+                ..Default::default()
+            },
             running: true,
             transcript: Vec::new(),
             said: 0,
@@ -680,28 +687,104 @@ impl<G: Game> Ctx<G> {
             InputEvent::ControllerButtonDown { button, .. } => self
                 .bindings
                 .pad_action_for(*button, self.controller.modifier()),
+            InputEvent::Gesture { gesture, .. } => self.bindings.gesture_action_for(*gesture),
             _ => None,
         }
+    }
+
+    /// The game action whose held gesture just ended: the fingers of a
+    /// swipe and hold lifted. `None` for anything else. A key coming up
+    /// reads through `InputEvent::KeyUp` as before.
+    pub fn action_released(&self, event: &InputEvent) -> Option<G::Action> {
+        match event {
+            InputEvent::GestureEnd { gesture } => self.bindings.gesture_action_for(*gesture),
+            _ => None,
+        }
+    }
+
+    /// Whether prompts should name gestures: the player touched the screen
+    /// last, or this is a phone or tablet and no key or button has been
+    /// pressed yet with no keyboard connected.
+    pub fn uses_touch(&self) -> bool {
+        self.touch.active
+    }
+
+    /// Tells the game which control the player is on, for a test or a game
+    /// with its own input path.
+    pub fn set_uses_touch(&mut self, on: bool) {
+        self.touch.active = on;
+    }
+
+    /// The swipe and hold in progress, if any.
+    pub fn held_gesture(&self) -> Option<crate::touch::Gesture> {
+        self.touch.held
+    }
+
+    /// `keys` or `touch`, whichever the player is on: for help and prompts
+    /// that name a control the engine cannot name itself.
+    pub fn keys_or_touch<'a>(&self, keys: &'a str, touch: &'a str) -> &'a str {
+        if self.uses_touch() {
+            touch
+        } else {
+            keys
+        }
+    }
+
+    /// Play a haptic on a phone, unless the player turned haptics off.
+    pub fn haptic(&mut self, kind: crate::touch::Haptic) {
+        if self.settings.touch.haptics {
+            // Tests read this; in play it only keeps the latest few.
+            if self.touch.haptics.len() >= 64 {
+                self.touch.haptics.remove(0);
+            }
+            self.touch.haptics.push(kind);
+            crate::platform::haptic(kind);
+        }
+    }
+
+    /// The haptics played since the last call, for tests.
+    pub fn take_haptics(&mut self) -> Vec<crate::touch::Haptic> {
+        std::mem::take(&mut self.touch.haptics)
     }
 
     /// Whether `action`'s key or pad button is held down right now.
     pub fn action_held(&self, action: G::Action) -> bool {
         self.bindings.pressed(&self.held, action)
+            || self
+                .touch
+                .held
+                .is_some_and(|gesture| self.bindings.gesture_action_for(gesture) == Some(action))
             || self.bindings.pad_chords(action).iter().any(|chord| {
                 self.controller.is_down(chord.button)
                     && (!chord.modified || self.controller.modifier())
             })
     }
 
-    /// `action`'s control as a prompt names it: the pad button while the
-    /// player is on a controller and the action has one, else the key.
+    /// `action`'s control as a prompt names it: its gesture while the
+    /// player is on the touch screen and the action has one ("double
+    /// tap"), the pad button while the player is on a controller and the
+    /// action has one, else the key.
     pub fn control_name(&self, action: G::Action) -> String {
+        if self.uses_touch() && !self.bindings.gestures(action).is_empty() {
+            return self.bindings.gesture_spoken(action);
+        }
         if self.controller.device() == InputDevice::Controller
             && !self.bindings.pad_chords(action).is_empty()
         {
             self.bindings.pad_spoken(action)
         } else {
             self.bindings.spoken(action)
+        }
+    }
+
+    /// How to use `action`, as the start of a sentence: "Press Space",
+    /// "Press the A button", or on the touch screen "Double tap", "Flick
+    /// down with two fingers", "Swipe up and hold". Write prompts with this
+    /// rather than "Press {control_name}", which reads wrong for a gesture.
+    pub fn control_prompt(&self, action: G::Action) -> String {
+        match self.bindings.gestures(action).first() {
+            Some(gesture) if self.uses_touch() => gesture.instruction(),
+            _ => format!("Press {}", self.control_name(action)),
         }
     }
 

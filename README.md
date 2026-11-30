@@ -533,6 +533,13 @@ players run, and someone willing to take that program apart can find it.
 Any game that plays its own sounds on the player's computer has the same
 limit.
 
+`hearken release <game> --ios` builds the iPhone and iPad app on a Mac
+with Xcode: a signed `.ipa` in `dist/`, sent to TestFlight with
+`--upload`, or with `--simulator` an app installed and started on the
+Simulator. See [`docs/ios.md`](docs/ios.md). Games play there with
+gestures, declared per action beside the keys; see
+[`docs/touch.md`](docs/touch.md).
+
 ### Sealed saves
 
 A game that keeps high scores, unlocks or progress can stop players

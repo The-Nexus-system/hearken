@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::held_keys::HeldKeys;
 use crate::input::{ControllerButton, Key, Mods};
+use crate::touch::Gesture;
 
 mod names;
 
@@ -40,6 +41,16 @@ pub trait Action: Copy + Eq + Hash + Debug + 'static {
     /// The pad buttons that trigger it until the player moves it. Empty:
     /// not on the controller.
     fn default_pad(self) -> &'static [PadChord] {
+        &[]
+    }
+    /// The touch gestures that trigger it. Empty (the default): not on the
+    /// touch screen. Keep the set small: the action used most gets the
+    /// simplest gesture, a double tap or a one-finger flick. A swipe and
+    /// hold (`Gesture::hold`) is a control that is held, as a held key is;
+    /// an action with a flick and no hold in that direction gets the flick
+    /// again and again while the swipe is held. The two-finger tap stops
+    /// speech and cannot be bound.
+    fn default_gestures(self) -> &'static [Gesture] {
         &[]
     }
     /// A key the game keeps for itself, with the reason the rebinding
@@ -508,6 +519,37 @@ impl<A: Action> KeyBindings<A> {
             .iter()
             .copied()
             .find(|action| self.pad_chords(*action).contains(&chord))
+    }
+
+    // -- touch -------------------------------------------------------------------
+
+    /// The gestures that trigger `action`.
+    pub fn gestures(&self, action: A) -> &'static [Gesture] {
+        action.default_gestures()
+    }
+
+    /// The action a gesture means: the first in `Action::all` that has it.
+    /// A swipe and hold no action has means its flick's action.
+    pub fn gesture_action_for(&self, gesture: Gesture) -> Option<A> {
+        if gesture == Gesture::TWO_FINGER_TAP {
+            return None;
+        }
+        let exact = |gesture: Gesture| {
+            A::all()
+                .iter()
+                .copied()
+                .find(|action| action.default_gestures().contains(&gesture))
+        };
+        exact(gesture).or_else(|| gesture.as_flick().and_then(exact))
+    }
+
+    /// The control's gesture for a list of controls, first gesture only:
+    /// "double tap". The action's label when it has none.
+    pub fn gesture_spoken(&self, action: A) -> String {
+        self.gestures(action)
+            .first()
+            .map(|gesture| gesture.spoken())
+            .unwrap_or_else(|| action.label().to_string())
     }
 
     pub fn set_pad_chord(&mut self, action: A, chord: PadChord) -> Rebind<A> {
