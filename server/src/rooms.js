@@ -711,7 +711,8 @@ export function roomRoutes(deps) {
       already.lastSeen = t;
       already.name = player.name;
       await rooms.save(room);
-      return json({ ok: true, room: publicRoom(room, player, t, limits.presentMs), seat: already.seat });
+      const hidden = room.phase === "open" ? blockedEither(await rooms.relations(player.id)) : null;
+      return json({ ok: true, room: publicRoom(room, player, t, limits.presentMs, hidden), seat: already.seat });
     }
     if (room.phase !== "waiting" && room.phase !== "open") {
       return error(409, room.phase === "playing" ? "started" : "wrong-phase", undefined, { phase: room.phase });
@@ -732,7 +733,8 @@ export function roomRoutes(deps) {
       }
     }
     await rooms.save(room);
-    return json({ ok: true, room: publicRoom(room, player, t, limits.presentMs), seat: seatNo });
+    const hidden = room.phase === "open" ? blockedEither(await rooms.relations(player.id)) : null;
+    return json({ ok: true, room: publicRoom(room, player, t, limits.presentMs, hidden), seat: seatNo });
   }
 
   async function find(request, url) {

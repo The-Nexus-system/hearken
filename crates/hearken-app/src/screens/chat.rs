@@ -192,9 +192,22 @@ impl<G: Game> Menu for ChatListScreen<G> {
         );
         let lines = ctx.chat_lines(&id);
         self.shown = lines.len();
-        let you = ctx.rooms.room(&id).and_then(|r| r.info.you);
+        let (you, my_handle) = ctx.rooms.room(&id).map_or((None, None), |r| {
+            let you = r.info.you;
+            let handle = you.and_then(|seat| {
+                r.info
+                    .members
+                    .iter()
+                    .find(|m| m.seat == seat)
+                    .and_then(|m| m.handle.clone())
+            });
+            (you, handle)
+        });
         for (event, line) in lines.into_iter().rev() {
-            let mine = event.seat.is_some() && event.seat == you;
+            let mine = match (event.handle.as_deref(), my_handle.as_deref()) {
+                (Some(h), Some(me)) => h == me,
+                _ => event.seat.is_some() && event.seat == you,
+            };
             let speaker = event.handle.clone().filter(|_| !mine);
             let room = id.clone();
             let name = event.name.clone().unwrap_or_default();

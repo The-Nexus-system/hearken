@@ -23,13 +23,15 @@ enum Step {
     Loading(Ticket),
     /// Changing one player's standing.
     Setting(Ticket, MuteMode),
+    /// Sending a report to the server.
+    Reporting(Ticket),
 }
 
 impl Step {
     fn ticket(self) -> Option<Ticket> {
         match self {
             Step::Idle => None,
-            Step::Loading(t) | Step::Setting(t, _) => Some(t),
+            Step::Loading(t) | Step::Setting(t, _) | Step::Reporting(t) => Some(t),
         }
     }
 }
@@ -251,6 +253,24 @@ impl<G: Game> PlayerScreen<G> {
             }
         }
     }
+
+    fn report(&mut self, ctx: &mut Ctx<G>) {
+        if self.step != Step::Idle {
+            ctx.say("Still asking.");
+            return;
+        }
+        match ctx
+            .rooms
+            .report_line(&self.room, &self.other.handle, self.line, "")
+        {
+            Ok(ticket) => self.step = Step::Reporting(ticket),
+            Err(e) => {
+                ctx.play_ui(UiSound::Error);
+                let site = ctx.online.site().to_string();
+                ctx.say(e.spoken(&site));
+            }
+        }
+    }
 }
 
 impl<G: Game> Menu for PlayerScreen<G> {
@@ -320,21 +340,10 @@ impl<G: Game> Menu for PlayerScreen<G> {
             MenuItem::new("Report", |s: &mut Self, ctx: &mut Ctx<G>| {
                 let site = ctx.online.site().to_string();
                 let name = s.other.name.clone();
-                let room = s.room.clone();
-                let handle = s.other.handle.clone();
-                let line = s.line;
                 ctx.push(ConfirmScreen::<G>::new(
                     format!("Report {name}? Their lines here go to {site}."),
-                    move |ctx| {
-                        let sent = ctx.rooms.report_line(&room, &handle, line, "");
-                        ctx.pop();
-                        match sent {
-                            Ok(_) => ctx.pop_with(format!("{name} reported and muted.")),
-                            Err(e) => {
-                                ctx.play_ui(UiSound::Error);
-                                ctx.pop_with(e.spoken(&site));
-                            }
-                        }
+                    |ctx| {
+                        ctx.pop_with("report");
                     },
                 ));
             })
@@ -346,9 +355,13 @@ impl<G: Game> Menu for PlayerScreen<G> {
     }
 
     fn resume_with(&mut self, ctx: &mut Ctx<G>, result: &str) {
-        // The Block question said yes.
+        // The Block or Report question said yes.
         if result == "block" {
             self.set(ctx, MuteMode::Block);
+            return;
+        }
+        if result == "report" {
+            self.report(ctx);
             return;
         }
         if !result.is_empty() {
@@ -390,6 +403,10 @@ impl<G: Game> Menu for PlayerScreen<G> {
                     MuteMode::None => format!("{} unmuted.", self.other.name),
                 };
                 ctx.pop_with(line);
+            }
+            (Step::Reporting(_), Ok(_)) => {
+                ctx.play_ui(UiSound::Select);
+                ctx.pop_with(format!("{} reported and muted.", self.other.name));
             }
             (_, Ok(_)) => {}
             (_, Err(e)) => {

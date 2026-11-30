@@ -470,6 +470,9 @@ impl Song {
                     let base = voicing(self.key, &tones, c.low, c.high);
                     let mut run: Vec<i32> = base.clone();
                     run.extend(base.iter().map(|n| n + 12).filter(|n| *n <= c.high));
+                    if run.is_empty() {
+                        return Vec::new();
+                    }
                     let down = r.chance(0.4);
                     if down {
                         run.reverse();
