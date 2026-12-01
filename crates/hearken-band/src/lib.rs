@@ -25,6 +25,6 @@ mod style;
 pub mod theory;
 
 pub use band::{layer_level, Band, BandState, Feel, LOOKAHEAD_S, RAMP_S, TARGET};
-pub use compose::{Chosen, Event, Note, Section, SectionKind, Song, BEATS, FORM};
+pub use compose::{Chosen, Event, Note, Section, SectionKind, Song, Turn, BEATS, FORM};
 pub use style::{Bank, Instrument, Kit, Part, Play, Role, Style, BASS_PATTERNS, GROOVES};
 pub use theory::{Chord, Scale};
