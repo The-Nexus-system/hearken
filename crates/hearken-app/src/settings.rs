@@ -204,12 +204,33 @@ pub struct OnlineSettings {
     #[cfg(feature = "online")]
     #[serde(default, skip_serializing_if = "crate::chat::ChatLevel::is_default")]
     pub chat: crate::chat::ChatLevel,
+    /// Which lobby notices reach the player in a game.
+    #[cfg(feature = "online")]
+    #[serde(default, skip_serializing_if = "crate::lobby::NoticeLevel::is_default")]
+    pub notices: crate::lobby::NoticeLevel,
+    /// Who may see the player as here.
+    #[cfg(feature = "online")]
+    #[serde(default, skip_serializing_if = "hearken_rooms::Visibility::is_default")]
+    pub show: hearken_rooms::Visibility,
+    /// Whether the player has been told, once, that others see them here.
+    #[cfg(feature = "online")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown_told: bool,
+    /// The account name that agreed to the game's chat rules, if any.
+    #[cfg(feature = "online")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_rules: Option<String>,
 }
 
 impl OnlineSettings {
     pub fn is_empty(&self) -> bool {
         #[cfg(feature = "online")]
-        if !self.chat.is_default() {
+        if !self.chat.is_default()
+            || !self.notices.is_default()
+            || !self.show.is_default()
+            || self.shown_told
+            || self.chat_rules.is_some()
+        {
             return false;
         }
         self.token.is_none() && self.name.is_none()
@@ -232,16 +253,21 @@ impl Default for MenuSettings {
     }
 }
 
-/// Whether the game listens to a game controller.
+/// Whether the game listens to a game controller, and whether the
+/// controller rumbles.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct ControllerSettings {
     pub enabled: bool,
+    pub rumble: bool,
 }
 
 impl Default for ControllerSettings {
     fn default() -> Self {
-        ControllerSettings { enabled: true }
+        ControllerSettings {
+            enabled: true,
+            rumble: true,
+        }
     }
 }
 

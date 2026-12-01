@@ -194,7 +194,7 @@ fn room_line<G: Game>(kind: &RoomKind<G>, info: &RoomInfo) -> String {
 
 /// Where a room the player just entered goes: a waiting room to its screen,
 /// a match in play to the game.
-fn enter_room<G: Game>(ctx: &mut Ctx<G>, kind: &RoomKind<G>, id: &RoomId) {
+pub fn enter_room<G: Game>(ctx: &mut Ctx<G>, kind: &RoomKind<G>, id: &RoomId) {
     let phase = ctx.rooms.room(id).map(|r| r.info.phase);
     match phase {
         Some(Phase::Playing) => {
@@ -1326,7 +1326,7 @@ mod tests {
         h.send(InputEvent::key(Key::T));
         h.frame(0.0);
         assert_eq!(h.app.top_name(), "text_entry");
-        wait_for(&mut h, "Say to the other players");
+        wait_for(&mut h, "Say to Bo");
         for c in "good luck".chars() {
             h.send(InputEvent::typed(c));
         }
@@ -1561,11 +1561,11 @@ mod tests {
             h.spoken()
         );
         press(&mut h, Key::Return);
-        wait_for(&mut h, "Report Bo to example.test?");
+        wait_for(&mut h, "Report Bo? Their lines here go to example.test.");
         script.push_for("/report", reply(200, json!({ "ok": true, "lines": 0 })));
         script.push_for("rooms/mutes", reply(200, json!({ "ok": true, "mutes": [{ "handle": "bbbbbbbbbbbbbbbb", "mode": "mute", "name": "Bo" }] })));
         press(&mut h, Key::Return); // Yes
-        wait_for(&mut h, "Reported Bo.");
+        wait_for(&mut h, "Bo reported and muted.");
         assert_eq!(h.app.top_name(), "players");
         let reported = |script: &Scripted| {
             script

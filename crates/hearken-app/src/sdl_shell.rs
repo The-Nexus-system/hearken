@@ -46,6 +46,7 @@ impl SdlShell {
     }
 
     pub fn new(title: &str) -> Result<Self, String> {
+        crate::controller::sdl::enable_playstation_rumble();
         if crate::platform::MOBILE {
             // The accelerometer is not a controller, fingers are fingers
             // and never a mouse, Android's back gesture reaches the game

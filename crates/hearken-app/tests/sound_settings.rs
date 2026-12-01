@@ -261,9 +261,9 @@ fn a_value_first_row_reads_only_its_new_value_on_left_and_right() {
     assert_eq!(
         h.spoken().last().map(String::as_str),
         Some(if cfg!(feature = "visuals") {
-            "Difficulty: normal. 16 of 16."
+            "Difficulty: normal. 17 of 17."
         } else {
-            "Difficulty: normal. 12 of 12."
+            "Difficulty: normal. 13 of 13."
         })
     );
     h.clear();

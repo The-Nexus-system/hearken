@@ -6,6 +6,7 @@ use hearken_speech::SpeechSink;
 use std::sync::Arc;
 
 use crate::bindings::KeyBindings;
+use crate::controller::rumble::Effect;
 use crate::controller::{ControllerManager, InputDevice};
 use crate::game::Game;
 use crate::held_keys::HeldKeys;
@@ -60,6 +61,9 @@ pub struct Ctx<G: Game> {
     /// Chat: lines sent and not yet answered, and the read-back place.
     #[cfg(feature = "online")]
     pub(crate) chat: crate::chat::ChatState,
+    /// The lobby's notices this session (see [`crate::lobby`]).
+    #[cfg(feature = "online")]
+    pub(crate) lobby: crate::lobby::LobbyState,
     /// The game's updates (see [`crate::updates`]): what the check at start
     /// found, and the way to check and install.
     #[cfg(feature = "update")]
@@ -102,6 +106,11 @@ pub struct Ctx<G: Game> {
     pub(crate) screen: &'static str,
     /// The screen whose take is recording (`begin_take`), if any.
     pub(crate) take_owner: Option<&'static str>,
+    /// Where on the stack the take's owner last stood.
+    take_slot: Option<usize>,
+    /// Screens that may stand in the owner's place without dropping its
+    /// take ([`Ctx::lend_take`]); empty unless lent.
+    take_lent: &'static [&'static str],
     pub frame: u64,
     /// Seconds since the run started, the sum of every frame's `dt`.
     pub clock: f64,
@@ -120,6 +129,9 @@ pub struct Ctx<G: Game> {
     pub(crate) commentary: Option<Box<dyn crate::commentary::Commentary<G>>>,
     /// Set while `queued_speech` runs: `say` queues instead of interrupting.
     hold_interrupt: bool,
+    /// Set while a screen passed through enters (`push_quiet`): nothing
+    /// it says is spoken or kept.
+    pub(crate) hush: bool,
     /// Whether this run has said `language::ENGLISH_ONLY_VOICE`.
     pub(crate) told_english_only: bool,
     /// What the voice could speak when the language was last loaded: when
@@ -134,7 +146,8 @@ impl<G: Game> Ctx<G> {
         paths: Paths,
         game: G::Data,
     ) -> Self {
-        let controller = ControllerManager::detached(settings.controller.enabled);
+        let mut controller = ControllerManager::detached(settings.controller.enabled);
+        controller.set_rumble(settings.controller.rumble);
         let bindings = KeyBindings::from_saved(&settings.bindings);
         let sound = G::sound();
         let ui_sounds = sound.ui.clone();
@@ -169,6 +182,8 @@ impl<G: Game> Ctx<G> {
             room_notices: Vec::new(),
             #[cfg(feature = "online")]
             chat: Default::default(),
+            #[cfg(feature = "online")]
+            lobby: Default::default(),
             #[cfg(feature = "update")]
             updates: crate::updates::Updates::new(G::updates()),
             #[cfg(feature = "report")]
@@ -195,6 +210,8 @@ impl<G: Game> Ctx<G> {
             changed: 0,
             screen: "none",
             take_owner: None,
+            take_slot: None,
+            take_lent: &[],
             frame: 0,
             clock: 0.0,
             audio: Audio::silent(),
@@ -205,6 +222,7 @@ impl<G: Game> Ctx<G> {
             pending: Vec::new(),
             commentary: None,
             hold_interrupt: false,
+            hush: false,
             told_english_only: false,
             language_fit: None,
         };
@@ -287,10 +305,15 @@ impl<G: Game> Ctx<G> {
     #[cfg(feature = "online")]
     pub(crate) fn update_online(&mut self) {
         if self.online.update() {
-            // The account changed; the chat setting is the player's.
-            let chat = self.settings.online.chat;
+            // The account changed; the chat, notice and shown settings are
+            // the player's.
+            let kept = self.settings.online.clone();
             self.settings.online = self.online.saved();
-            self.settings.online.chat = chat;
+            self.settings.online.chat = kept.chat;
+            self.settings.online.notices = kept.notices;
+            self.settings.online.show = kept.show;
+            self.settings.online.shown_told = kept.shown_told;
+            self.settings.online.chat_rules = kept.chat_rules;
             self.save_settings();
         }
         self.rooms
@@ -299,8 +322,8 @@ impl<G: Game> Ctx<G> {
         if self.rooms.was_signed_out() {
             self.online.signed_out_elsewhere();
         }
-        if let Some(chat) = G::chat() {
-            self.update_chat(&notices, chat.spoken);
+        if let Some(chat) = self.chat_config() {
+            self.update_chat(&notices, &chat);
         }
         self.room_notices.extend(notices);
         if self.room_notices.len() > MAX_ROOM_NOTICES {
@@ -418,7 +441,7 @@ impl<G: Game> Ctx<G> {
     }
 
     fn speak(&mut self, text: String, interrupt: bool) {
-        if text.trim().is_empty() {
+        if self.hush || text.trim().is_empty() {
             return;
         }
         let text = self.tr(&text);
@@ -480,6 +503,8 @@ impl<G: Game> Ctx<G> {
         let from = self.audio.take_state();
         self.audio.begin_take(buses);
         self.take_owner = Some(self.screen);
+        self.take_slot = None;
+        self.take_lent = &[];
         self.note_take(from, TakeState::Recording);
     }
 
@@ -488,10 +513,25 @@ impl<G: Game> Ctx<G> {
         let from = self.audio.take_state();
         let take = self.audio.end_take();
         self.take_owner = None;
+        self.take_lent = &[];
         if take.is_some() {
             self.note_take(from, TakeState::Ended);
         }
         take
+    }
+
+    /// Lets the take outlive its owner leaving the stack, for a game whose
+    /// run screen hands over to screens of its own between rounds (an
+    /// upgrade menu, a route menu) and comes back as a new screen of the
+    /// same name. While one of `screens` stands where the owner stood, the
+    /// take is held, as under a pause menu; when a screen with the owner's
+    /// name is back on top it records again, so the whole run is one take.
+    /// Anything else in that place drops it, as before. Call it before the
+    /// owner leaves; it lasts until the owner is back or the take ends.
+    pub fn lend_take(&mut self, screens: &'static [&'static str]) {
+        if self.take_owner.is_some() {
+            self.take_lent = screens;
+        }
     }
 
     /// Where the take recorder is: idle with no take.
@@ -508,6 +548,21 @@ impl<G: Game> Ctx<G> {
             return;
         };
         let from = self.audio.take_state();
+        if let Some(at) = stack.iter().rposition(|s| *s == owner) {
+            self.take_slot = Some(at);
+            self.take_lent = &[];
+        } else if self
+            .take_slot
+            .and_then(|at| stack.get(at))
+            .is_some_and(|s| self.take_lent.contains(s))
+        {
+            self.audio.hold_take(true);
+            let to = self.audio.take_state();
+            if from != to {
+                self.note_take(from, to);
+            }
+            return;
+        }
         if !stack.contains(&owner) {
             log::warn!(target: hearken_audio::take::TARGET, "{owner} left without ending its take; dropped");
             self.audio.end_take();
@@ -526,7 +581,36 @@ impl<G: Game> Ctx<G> {
         self.note_change(format!("[take] {} -> {}", from.name(), to.name()));
     }
 
-    fn note_change(&mut self, line: String) {
+    /// Play a one-shot rumble on the controller, such as
+    /// [`Effect::thump`]. Felt only while a pad is bound and the player has
+    /// rumble on; every request is kept in `changes` as `[rumble] thump`,
+    /// so a recording shows it either way.
+    pub fn rumble(&mut self, effect: Effect) {
+        self.controller.rumble(effect);
+    }
+
+    /// Keep the continuous rumble `name` going at `low` (left grip) and
+    /// `high` (right grip), 0.0 to 1.0. Call it every frame its cause
+    /// lasts; it stops on its own a few frames after the calls stop.
+    pub fn hold_rumble(&mut self, name: &'static str, low: f64, high: f64) {
+        self.controller.hold_rumble(name, low, high);
+    }
+
+    /// Stop every rumble now: a pause, a run ending early.
+    pub fn stop_rumble(&mut self) {
+        self.controller.stop_rumble();
+    }
+
+    /// Moves the rumble's `[rumble]` lines into `changes`. The app calls it
+    /// every frame.
+    pub(crate) fn note_rumble(&mut self) {
+        for line in self.controller.take_rumble_notes() {
+            log::debug!(target: crate::controller::rumble::RUMBLE_TARGET, "{line}");
+            self.note_change(line);
+        }
+    }
+
+    pub(crate) fn note_change(&mut self, line: String) {
         self.changes.push(line);
         self.changed += 1;
         if self.changes.len() > CHANGES_CAP {
@@ -706,6 +790,23 @@ impl<G: Game> Ctx<G> {
 
     pub fn push(&mut self, screen: impl State<G> + 'static) {
         self.pending.push(StackOp::Push(Box::new(screen)));
+    }
+
+    /// Runs `f`, and every screen it pushes is one the player only passes
+    /// through, such as a game's title on the way to one of its tables
+    /// pushed straight after: it enters without saying anything, and
+    /// speaks again once revealed.
+    pub fn passing_through(&mut self, f: impl FnOnce(&mut Self)) {
+        let from = self.pending.len();
+        f(self);
+        for op in self.pending.iter_mut().skip(from) {
+            if matches!(op, StackOp::Push(_)) {
+                let StackOp::Push(screen) = std::mem::replace(op, StackOp::Pop) else {
+                    unreachable!()
+                };
+                *op = StackOp::PushQuiet(screen);
+            }
+        }
     }
 
     /// Close the top screen. The screen revealed announces itself afresh.

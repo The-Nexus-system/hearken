@@ -52,13 +52,23 @@ fn toggle_controller<G: Game>(ctx: &mut Ctx<G>) {
     ctx.controller.set_enabled(on);
 }
 
+/// Rumble on or off; turning it on gives a short buzz so the player feels
+/// it work.
+fn toggle_rumble<G: Game>(ctx: &mut Ctx<G>) {
+    let on = !ctx.settings.controller.rumble;
+    ctx.settings.controller.rumble = on;
+    ctx.controller.set_rumble(on);
+    if on {
+        ctx.rumble(crate::controller::rumble::Effect::blip());
+    }
+}
+
 fn toggle_haptics<G: Game>(ctx: &mut Ctx<G>) {
     ctx.settings.touch.haptics = !ctx.settings.touch.haptics;
     // A phone closes a game from the app switcher, with no way back out
     // of Settings first.
     ctx.save_settings();
 }
-
 fn toggle_discord<G: Game>(ctx: &mut Ctx<G>) {
     let on = !ctx.settings.discord.enabled;
     ctx.set_discord_status(on);
@@ -212,8 +222,8 @@ fn builtin_category(id: &str) -> Option<&'static str> {
         "duck" => SOUND,
         _ if id.starts_with("volume.") => SOUND,
         "display" | "display_text" | "display_motion" | "display_contrast" => DISPLAY,
-        "keyboard" | "controller_buttons" | "controller" | "haptics" => CONTROLS,
-        "discord" | "online" | "chat" => ONLINE,
+        "keyboard" | "controller_buttons" | "controller" | "rumble" | "haptics" => CONTROLS,
+        "discord" | "online" | "chat" | "online_notices" | "show_me" | "mutes" => ONLINE,
         "updates" | "update_channel" | "update_at_start" => UPDATES,
         _ => return None,
     })
@@ -650,6 +660,18 @@ impl<G: Game> Menu for SettingsScreen<G> {
             .help("Whether the game listens to a game controller. Enter, Left or Right changes it.")
             .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_controller(ctx)),
         ));
+        rows.push(SettingsRow::new(
+            "rumble",
+            MenuItem::new(
+                Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                    let on = ctx.settings.controller.rumble;
+                    format!("Rumble: {}", if on { "on" } else { "off" })
+                }),
+                |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, toggle_rumble),
+            )
+            .help("Whether the controller rumbles. Enter, Left or Right changes it.")
+            .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, _delta| toggle_rumble(ctx)),
+        ));
 
         if crate::platform::MOBILE {
             rows.push(SettingsRow::new(
@@ -738,11 +760,66 @@ impl<G: Game> Menu for SettingsScreen<G> {
                     |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_chat(ctx, 1)),
                 )
                 .help(
-                    "How other players' lines reach you in a game: spoken as they come, a sound for \
-                     each, or nothing. Reading the chat back works either way. Enter, Left or Right \
-                     changes it.",
+                    "How other players' lines reach you in a game: every line as it comes, a sound \
+                     for each, or nothing. Reading the chat back works either way. Enter, Left or \
+                     Right changes it.",
                 )
                 .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_chat(ctx, delta)),
+            ));
+        }
+
+        #[cfg(feature = "online")]
+        if ctx.rooms.is_offered() && G::lobby().is_some() {
+            fn step_notices<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
+                ctx.settings.online.notices = ctx.settings.online.notices.stepped(delta);
+                ctx.save_settings();
+            }
+            fn step_show<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
+                ctx.settings.online.show = ctx.settings.online.show.stepped(delta);
+                ctx.save_settings();
+            }
+            rows.push(SettingsRow::new(
+                "online_notices",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        format!("Online notices: {}", ctx.settings.online.notices.spoken())
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_notices(ctx, 1)),
+                )
+                .help(
+                    "Which online news reaches you in a game: all of it, only your games and \
+                     friends, or none. Play online lists everything either way. Enter, Left or \
+                     Right changes it.",
+                )
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_notices(ctx, delta)),
+            ));
+            rows.push(SettingsRow::new(
+                "show_me",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        format!("Show me as here: {}", ctx.settings.online.show.spoken())
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_show(ctx, 1)),
+                )
+                .help(
+                    "Who sees you in Who's here: everyone, only the players you added as friends, \
+                     or nobody. Invites still reach you. Enter, Left or Right changes it.",
+                )
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_show(ctx, delta)),
+            ));
+        }
+
+        #[cfg(feature = "online")]
+        if ctx.rooms.is_offered() && (G::chat().is_some() || G::lobby().is_some()) {
+            rows.push(SettingsRow::new(
+                "mutes",
+                MenuItem::new(
+                    "Blocked and muted players",
+                    |_s: &mut Self, ctx: &mut Ctx<G>| {
+                        ctx.push(crate::screens::MutesScreen::<G>::new())
+                    },
+                )
+                .help("The players you blocked or muted. Choose one to unblock or unmute them."),
             ));
         }
 
