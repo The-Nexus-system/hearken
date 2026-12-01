@@ -50,6 +50,9 @@ pub struct LobbyConfig<G: Game> {
     /// that must leave where the player is first (asking, if a run is on)
     /// does that here.
     pub go: Option<GoToRoom<G>>,
+    /// The name of the lobby's menu and of the row that opens it, as the
+    /// player hears it: "Play online" unless the game names it.
+    pub title: &'static str,
 }
 
 impl<G: Game> LobbyConfig<G> {
@@ -61,6 +64,7 @@ impl<G: Game> LobbyConfig<G> {
             whereabouts: |_, _| Whereabouts::here(),
             hold: |_, _| false,
             go: None,
+            title: "Play online",
         }
     }
 
@@ -83,6 +87,16 @@ impl<G: Game> LobbyConfig<G> {
         self.go = Some(f);
         self
     }
+
+    pub fn title(mut self, title: &'static str) -> Self {
+        self.title = title;
+        self
+    }
+}
+
+/// What the game calls its lobby menu: [`LobbyConfig::title`].
+pub fn lobby_title<G: Game>() -> &'static str {
+    G::lobby().map_or("Play online", |c| c.title)
 }
 
 /// Which notices reach the player in a game: their setting.
@@ -95,7 +109,7 @@ pub enum NoticeLevel {
     /// Only the player's own games, invites from friends, and friends
     /// arriving.
     Mine,
-    /// None. Play online still lists everything.
+    /// None. The lobby menu still lists everything.
     Off,
 }
 

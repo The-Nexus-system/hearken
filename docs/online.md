@@ -603,7 +603,8 @@ kept, done), logged as `[notice] 3 invited: waiting -> said`. Moves and
 seats at the table the player is at are never notices. `go` takes the
 player to a match when they need to leave where they are first. The
 screens are in `screens::lobby`: `PlayOnlineScreen` (Who's here,
-Invites, Friends, Notices, then each kind's Online play menu), the player
+Invites, Friends, Notices, then each kind's Online play menu, titled
+`LobbyConfig::title`, "Play online" unless the game names it), the player
 lists, one player (Invite, Add or Remove friend, Mute or Unmute, Block or
 Unblock), invites and notices. Settings, Online gains Online notices
 (all, friends and my games, off) and Show me as here (everyone, friends
