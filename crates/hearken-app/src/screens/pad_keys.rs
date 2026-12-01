@@ -293,6 +293,21 @@ impl<G: Game> Menu for PadKeysScreen<G> {
             (Capture::Key(chord), InputEvent::KeyDown { key, .. }) => {
                 self.capture_key(ctx, chord, *key)
             }
+            // Any other pad button: the key comes from the keyboard.
+            (
+                Capture::Key(_),
+                InputEvent::ControllerButtonDown {
+                    button: ControllerButton::RightShoulder,
+                    ..
+                },
+            ) => {}
+            (Capture::Key(chord), InputEvent::ControllerButtonDown { .. }) => {
+                ctx.play_ui(UiSound::Error);
+                ctx.say(format!(
+                    "Press a key on the keyboard, or B to keep {}.",
+                    input_value(ctx, chord)
+                ));
+            }
             (
                 Capture::Button,
                 InputEvent::KeyDown {
