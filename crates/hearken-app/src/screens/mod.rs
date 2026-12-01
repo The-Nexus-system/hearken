@@ -5,6 +5,7 @@ pub mod confirm;
 pub mod help;
 #[cfg(feature = "online")]
 pub mod online;
+pub mod pad_keys;
 pub mod pause;
 #[cfg(feature = "online")]
 pub mod players;
@@ -25,6 +26,7 @@ pub use confirm::{ConfirmOption, ConfirmScreen};
 pub use help::HelpScreen;
 #[cfg(feature = "online")]
 pub use online::OnlineAccountScreen;
+pub use pad_keys::PadKeysScreen;
 pub use pause::PauseScreen;
 #[cfg(feature = "online")]
 pub use players::PlayersScreen;

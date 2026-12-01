@@ -63,6 +63,14 @@ pub trait State<G: Game> {
     /// themselves out again, since what they said on the way out was lost.
     fn app_resumed(&mut self, _ctx: &mut Ctx<G>) {}
 
+    /// The keyboard keys this screen puts on free controller inputs, for
+    /// the keys it reads that no game action covers: `(PadChord::plain(
+    /// ControllerButton::RightTrigger), Key::J)`. A player's own choice in
+    /// Settings, Controller keys, outranks these, and an input a game action
+    /// is bound to never presses a key. See [`crate::pad_keys`].
+    fn pad_keys(&self) -> &'static [crate::pad_keys::PadKey] {
+        &[]
+    }
     /// Whether the screen takes typed text or any key as a whole (a text
     /// field, a key-binding capture), so engine-wide letter keys such as
     /// the chat keys stay out of its way.

@@ -223,7 +223,8 @@ fn builtin_category(id: &str) -> Option<&'static str> {
         "duck" => SOUND,
         _ if id.starts_with("volume.") => SOUND,
         "display" | "display_text" | "display_motion" | "display_contrast" => DISPLAY,
-        "keyboard" | "controller_buttons" | "controller" | "rumble" | "haptics" => CONTROLS,
+        "keyboard" | "controller_buttons" | "controller_keys" | "controller" | "rumble"
+        | "haptics" => CONTROLS,
         "discord" | "online" | "chat" => ONLINE,
         "updates" | "update_channel" | "update_at_start" => UPDATES,
         _ => return None,
@@ -649,6 +650,13 @@ impl<G: Game> Menu for SettingsScreen<G> {
                 .help("Move any control to another controller button."),
             ));
         }
+        rows.push(SettingsRow::new(
+            "controller_keys",
+            MenuItem::new("Controller keys", |_s: &mut Self, ctx: &mut Ctx<G>| {
+                ctx.push(crate::screens::PadKeysScreen::<G>::new())
+            })
+            .help("Put keyboard keys on free controller buttons, sticks and triggers."),
+        ));
         rows.push(SettingsRow::new(
             "controller",
             MenuItem::new(
