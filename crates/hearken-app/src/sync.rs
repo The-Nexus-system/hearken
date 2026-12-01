@@ -28,8 +28,11 @@
 //! The sync's state is one explicit machine, [`SyncState`], logged on every
 //! change under `hearken::sync` ("[sync] up-to-date -> checking"). The
 //! first time an account meets a computer that already has progress, the
-//! sync stops at [`SyncState::NeedsChoice`] until the game asks the player
-//! and calls [`FileSync::choose`].
+//! sync fetches the account's copy and, once it opens here, stops at
+//! [`SyncState::NeedsChoice`] until the game asks the player and calls
+//! [`FileSync::choose`]. The answer is kept at once: Combine remembers the
+//! account, Keep apart turns syncing off. A copy that does not open here (a
+//! developer build meeting a release's save) is never asked about.
 //!
 //! `docs/online.md`, "Synced files", is the protocol.
 
@@ -103,7 +106,8 @@ pub enum SyncState {
     /// Waiting for the game to merge the account's copy ([`Need::Merge`]).
     Merging,
     /// This computer and the account both have progress and have never
-    /// met: the player decides ([`FileSync::choose`]).
+    /// met, and the account's copy opens here: the player decides
+    /// ([`FileSync::choose`]). The answer is kept at once.
     NeedsChoice,
     /// The account has everything this computer has.
     UpToDate,
@@ -261,6 +265,10 @@ pub struct FileSync {
     reached: u64,
     /// A first meeting with an account is being settled.
     meeting: bool,
+    /// The copy on its way down is for a first meeting where both sides
+    /// have progress: once it opens here, the player is asked. A copy this
+    /// build cannot open is never asked about.
+    ask: bool,
     events: Vec<SyncEvent>,
 }
 
@@ -281,6 +289,7 @@ impl FileSync {
             next_check: 0.0,
             reached: 0,
             meeting: false,
+            ask: false,
             events: Vec::new(),
         }
     }
@@ -306,6 +315,7 @@ impl FileSync {
         self.save_notes(vault, notes);
         self.ticket = None;
         self.cloud = None;
+        self.ask = false;
         self.go(if on {
             SyncState::Starting
         } else {
@@ -339,7 +349,23 @@ impl FileSync {
             return;
         }
         match choice {
-            Choice::Combine => self.download(),
+            Choice::Combine => {
+                // The answer is kept at once, so a merge or upload that does
+                // not finish (the game closed, the connection dropped) is
+                // never asked about again: the next start merges unasked.
+                if let Some(account) = self.head.as_ref().map(|h| h.account.clone()) {
+                    let mut notes = self.notes(vault).clone();
+                    notes.account = Some(account);
+                    notes.revision = 0;
+                    notes.hash = String::new();
+                    self.save_notes(vault, notes);
+                }
+                if self.cloud.is_some() {
+                    self.go(SyncState::Merging);
+                } else {
+                    self.download(false);
+                }
+            }
             Choice::KeepApart => self.set_enabled(vault, false),
         }
     }
@@ -368,6 +394,7 @@ impl FileSync {
             self.generation = Some(online.account_generation());
             self.head = None;
             self.cloud = None;
+            self.ask = false;
             if self.state != SyncState::Off {
                 self.go(SyncState::Starting);
             }
@@ -473,13 +500,14 @@ impl FileSync {
                         self.upload(online, vault, plain, hash, 0, card, now);
                     }
                     Some(_) if !met && has_progress => {
+                        // The account's copy comes down first: the player
+                        // is asked only once it opens here.
                         self.meeting = true;
-                        self.events.push(SyncEvent::NeedsChoice);
-                        self.go(SyncState::NeedsChoice);
+                        self.download(true);
                     }
                     Some(_) if !met => {
                         self.meeting = true;
-                        self.download();
+                        self.download(false);
                     }
                     Some((revision, _)) if revision == notes.revision => {
                         if hash == notes.hash {
@@ -489,7 +517,7 @@ impl FileSync {
                             self.upload(online, vault, plain, hash, revision, card, now);
                         }
                     }
-                    Some(_) => self.download(),
+                    Some(_) => self.download(false),
                 }
             }
             Then::UploadIfChanged => {
@@ -606,7 +634,8 @@ impl FileSync {
         }
     }
 
-    fn download(&mut self) {
+    fn download(&mut self, ask: bool) {
+        self.ask = ask;
         self.ticket = None;
         self.go(SyncState::Downloading);
     }
@@ -688,9 +717,15 @@ impl FileSync {
                     Opened::Sealed(plain) | Opened::Plain(plain) => {
                         let plain_hash = sha256_hex(&plain);
                         self.cloud = Some((plain, revision, plain_hash));
-                        self.go(SyncState::Merging);
+                        if std::mem::take(&mut self.ask) {
+                            self.events.push(SyncEvent::NeedsChoice);
+                            self.go(SyncState::NeedsChoice);
+                        } else {
+                            self.go(SyncState::Merging);
+                        }
                     }
                     other => {
+                        self.ask = false;
                         log::warn!(
                             "[sync] the account's {} does not open here: {other:?}",
                             self.config.file
