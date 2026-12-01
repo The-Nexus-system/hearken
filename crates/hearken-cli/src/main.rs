@@ -19,10 +19,12 @@ mod ios_signing;
 mod macos_app;
 mod macos_sign;
 mod new;
+mod prepare;
 mod project;
 mod release;
 mod rules_module;
 mod seal_key;
+mod update;
 mod update_key;
 
 use std::path::{Path, PathBuf};
@@ -31,13 +33,14 @@ use std::process::{Command, ExitCode, Stdio};
 use project::Project;
 
 const USAGE: &str = "Usage: hearken new <name> [--template=menu|blank] [--title=TITLE]
-       hearken play [game] [--download | --source]
+       hearken play [game] [--download | --source] [--ios]
        hearken release [game] [--channel=NAME] [--notes=FILE] [--label=NAME]
        hearken release [game] --ios [--build=N] [--sign-identity=NAME]
                               [--profile=FILE] [--upload]
        hearken release [game] --ios --simulator [--udid=UDID] [--no-launch]
        hearken seal-key [game] [--print]
        hearken update-key [game] [--print]
+       hearken update [game]
        hearken doctor
 
 new        makes a game in a new folder called <name> (lowercase, hyphens):
@@ -46,7 +49,8 @@ new        makes a game in a new folder called <name> (lowercase, hyphens):
            tests and a CI workflow.
 play       starts a game. With Rust installed it builds the latest source as a
            developer build; otherwise it downloads the latest release.
-           --download and --source choose.
+           --download and --source choose. --ios, on a Mac with Xcode,
+           builds for the iPhone Simulator and starts it there.
 release    builds the zip players get, without the agent server, into dist/,
            and the rules module for verified runs when the game names one.
            A game with update = true also gets a signed update manifest
@@ -70,11 +74,106 @@ seal-key   shows where a game's seal key is kept and its ID; --print shows
            the key itself, for a CI secret.
 update-key shows where a game's update key is kept and its public half;
            --print shows the secret, for a CI secret.
+update     moves the game to the latest Hearken: every Hearken pin in its
+           Cargo.toml files and Cargo.lock. hearken play says when a game
+           is behind but never moves the pin itself.
 doctor     checks that this computer has what building a game from source
            needs, and says how to get what is missing.
 
+play and release build for this computer only: Windows on Windows, macOS
+on a Mac, Linux on Linux. --windows, --macos or --linux may name it, and
+--ios builds for iPhone and iPad (on a Mac). A game's prepare step, when its
+Cargo.toml names one, runs before each build.
+
 A game is its GitHub repository, as owner/name or its URL, or a folder on
 this computer. Inside a game's own folder it can be left out.";
+
+/// What a build is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Platform {
+    Windows,
+    Macos,
+    Linux,
+    Ios,
+}
+
+impl Platform {
+    /// The computer this runs on.
+    fn host() -> Platform {
+        match std::env::consts::OS {
+            "windows" => Platform::Windows,
+            "macos" => Platform::Macos,
+            _ => Platform::Linux,
+        }
+    }
+
+    /// The flag that names it, without its dashes, as a prepare step is
+    /// told it in `HEARKEN_TARGET`.
+    fn name(self) -> &'static str {
+        match self {
+            Platform::Windows => "windows",
+            Platform::Macos => "macos",
+            Platform::Linux => "linux",
+            Platform::Ios => "ios",
+        }
+    }
+
+    /// How people call it.
+    fn title(self) -> &'static str {
+        match self {
+            Platform::Windows => "Windows",
+            Platform::Macos => "macOS",
+            Platform::Linux => "Linux",
+            Platform::Ios => "iPhone and iPad",
+        }
+    }
+
+    fn from_flag(flag: &str) -> Option<Platform> {
+        [
+            Platform::Windows,
+            Platform::Macos,
+            Platform::Linux,
+            Platform::Ios,
+        ]
+        .into_iter()
+        .find(|p| flag.strip_prefix("--") == Some(p.name()))
+    }
+}
+
+/// The platform `flags` name (this computer when none does) and the flags
+/// left. `--ios` stays in the flags, as `hearken release --ios` reads its
+/// own. Naming two, or a computer this is not, is refused with one line.
+fn split_platform<'a>(flags: &[&'a str]) -> Result<(Platform, Vec<&'a str>), String> {
+    let host = Platform::host();
+    let named: Vec<Platform> = flags
+        .iter()
+        .filter_map(|f| Platform::from_flag(f))
+        .collect();
+    let platform = match named.as_slice() {
+        [] => host,
+        [one] => *one,
+        _ => return Err("Name one platform to build for.".into()),
+    };
+    if platform != host && platform != Platform::Ios {
+        return Err(format!(
+            "This computer runs {}, so hearken builds for {}. A {} build is made on {}.",
+            host.title(),
+            host.title(),
+            platform.title(),
+            match platform {
+                Platform::Windows => "a Windows PC",
+                Platform::Macos => "a Mac",
+                _ => "a Linux computer",
+            }
+        ));
+    }
+    let rest = flags
+        .iter()
+        .copied()
+        .filter(|f| f == &"--ios" || Platform::from_flag(f).is_none())
+        .collect();
+    Ok((platform, rest))
+}
 
 /// Where a game comes from.
 #[derive(Debug, PartialEq)]
@@ -124,10 +223,31 @@ fn main() -> ExitCode {
     let (names, flags): (Vec<&str>, Vec<&str>) =
         words.iter().skip(1).partition(|w| !w.starts_with("--"));
     let game = names.first().map(|n| Game::parse(n)).transpose();
+    let platform = match words.first().copied() {
+        Some("play" | "release") => split_platform(&flags),
+        _ => Ok((Platform::host(), flags.clone())),
+    };
+    let (platform, flags) = match platform {
+        Ok(found) => found,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = match (words.first().copied(), names.len(), game) {
-        (Some("play" | "release" | "seal-key" | "update-key"), _, Err(e)) => Err(e),
+        (Some("play" | "release" | "seal-key" | "update-key" | "update"), _, Err(e)) => Err(e),
+        (Some("play"), 0 | 1, Ok(game)) if platform == Platform::Ios => match flags[..] {
+            ["--ios"] => {
+                let options = ios::Options {
+                    simulator: true,
+                    ..ios::Options::default()
+                };
+                release_ios(game, &options)
+            }
+            _ => Err(USAGE.to_string()),
+        },
         (Some("play"), 0 | 1, Ok(game)) => play(game, &flags),
-        (Some("release"), 0 | 1, Ok(game)) if flags.contains(&"--ios") => {
+        (Some("release"), 0 | 1, Ok(game)) if platform == Platform::Ios => {
             match ios_options(&flags) {
                 Some(options) => release_ios(game, &options),
                 None => Err(USAGE.to_string()),
@@ -142,6 +262,9 @@ fn main() -> ExitCode {
         }
         (Some("update-key"), 0 | 1, Ok(game)) if matches!(flags[..], [] | ["--print"]) => {
             show_update_key(game, !flags.is_empty())
+        }
+        (Some("update"), 0 | 1, Ok(game)) if flags.is_empty() => {
+            project_for(game).and_then(|project| update::run(&project.dir))
         }
         (Some("doctor"), 0, _) if flags.is_empty() => doctor::run(),
         // A new game's name is neither a folder nor a repository yet.
@@ -179,17 +302,23 @@ fn play(game: Option<Game>, flags: &[&str]) -> Result<(), String> {
         (None, true) => {
             // The game being worked on here: built as it is, no pull.
             let project = Project::load(Path::new("."), None)?;
+            update::note(&project.dir);
+            project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (project.dir.clone(), project.exe(), project.package)
         }
         (Some(Game::Folder(dir)), true) => {
             let project = Project::load(&dir, None)?;
+            update::note(&project.dir);
+            project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (project.dir.clone(), project.exe(), project.package)
         }
         (Some(Game::Repo(repo)), true) => {
             let dir = checkout(&repo, true)?;
             let project = Project::load(&dir, None)?;
+            update::note(&project.dir);
+            project.prepare("play", Platform::host().name())?;
             project.build(true)?;
             (dir, project.exe(), project.package)
         }
@@ -264,6 +393,7 @@ fn ios_options(flags: &[&str]) -> Option<ios::Options> {
 
 fn release_ios(game: Option<Game>, options: &ios::Options) -> Result<(), String> {
     let project = project_for(game)?;
+    project.prepare("release", Platform::Ios.name())?;
     let made = ios::release(&project, options)?;
     println!("Made {}", made.display());
     Ok(())
@@ -281,6 +411,7 @@ fn project_for(game: Option<Game>) -> Result<Project, String> {
 
 fn release_game(game: Option<Game>, options: &release::Options) -> Result<(), String> {
     let project = project_for(game)?;
+    project.prepare("release", Platform::host().name())?;
     let archive = release::release(&project, options)?;
     println!("Packed {}", archive.display());
     Ok(())
@@ -677,6 +808,29 @@ mod tests {
         assert_eq!(ios_options(&["--ios", "--upload", "--upload"]), None);
         // Without --ios the release is the desktop one, flags unchanged.
         assert_eq!(release_options(&["--simulator"]), None);
+    }
+
+    #[test]
+    fn builds_for_this_computer_unless_told_ios() {
+        let host = Platform::host();
+        let own = format!("--{}", host.name());
+        assert_eq!(split_platform(&[]), Ok((host, vec![])));
+        assert_eq!(
+            split_platform(&[own.as_str(), "--channel=beta"]),
+            Ok((host, vec!["--channel=beta"]))
+        );
+        assert_eq!(
+            split_platform(&["--ios", "--upload"]),
+            Ok((Platform::Ios, vec!["--ios", "--upload"]))
+        );
+        let other = if host == Platform::Windows {
+            "--macos"
+        } else {
+            "--windows"
+        };
+        let err = split_platform(&[other]).unwrap_err();
+        assert!(err.contains(host.title()), "{err}");
+        assert!(split_platform(&["--ios", own.as_str()]).is_err());
     }
 
     #[test]

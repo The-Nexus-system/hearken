@@ -15,6 +15,7 @@
 //! app-name = "My Game"                             # the Mac app's name
 //! bundle-id = "com.example.my-game"                # the Mac app's ID
 //! icon = "icon.png"                                # the Mac app's icon (.png or .icns)
+//! prepare = "tools/prepare.py"                     # run before every build (see `prepare`)
 //!
 //! [package.metadata.hearken.ios]                   # `hearken release --ios`; every key optional
 //! bundle-id = "com.example.my-game"                # when the phone app's differs
@@ -70,6 +71,9 @@ pub struct Project {
     pub icon: Option<String>,
     /// What `hearken release --ios` reads besides the above.
     pub ios: Ios,
+    /// The game's own step before every build: a script and its
+    /// arguments, relative to `dir` (see `prepare`).
+    pub prepare: Vec<String>,
 }
 
 /// `[package.metadata.hearken.ios]`: the iPhone and iPad app.
@@ -261,6 +265,18 @@ impl Project {
         if phone.get("features").is_some() {
             ios.features = Some(strings(&phone["features"]));
         }
+        let prepare = match hearken.get("prepare") {
+            None => Vec::new(),
+            Some(Value::String(script)) if !script.is_empty() => vec![script.clone()],
+            Some(list @ Value::Array(_)) if !strings(list).is_empty() => strings(list),
+            Some(_) => {
+                return Err(
+                    "`prepare` names a script, as a string or a list of the script and its \
+                     arguments."
+                        .into(),
+                )
+            }
+        };
         let dir = PathBuf::from(meta["workspace_root"].as_str().unwrap_or("."));
         let target_dir = meta["target_directory"]
             .as_str()
@@ -285,6 +301,7 @@ impl Project {
             bundle_id,
             icon: hearken["icon"].as_str().map(String::from),
             ios,
+            prepare,
             package: name,
         })
     }
@@ -311,6 +328,7 @@ impl Project {
             bundle_id: format!("io.hearken.{package}"),
             icon: None,
             ios: Ios::default(),
+            prepare: Vec::new(),
         }
     }
 
@@ -364,6 +382,12 @@ impl Project {
     pub fn exe(&self) -> PathBuf {
         self.release_dir()
             .join(format!("{}{}", self.bin, std::env::consts::EXE_SUFFIX))
+    }
+
+    /// Runs the game's prepare step for `command` (`play` or `release`)
+    /// building for `target`; see `prepare`.
+    pub fn prepare(&self, command: &str, target: &str) -> Result<(), String> {
+        crate::prepare::run(&self.dir, &self.prepare, command, target)
     }
 
     /// Builds the game; `dev` keeps the agent server.
@@ -556,6 +580,21 @@ mod tests {
         let p = Project::from_metadata(&game(serde_json::json!({}), hearken), None).unwrap();
         assert!(p.update);
         assert_eq!(p.update_key.as_deref(), Some("ed25519:00"));
+    }
+
+    #[test]
+    fn reads_the_prepare_step() {
+        let none =
+            Project::from_metadata(&game(serde_json::json!({}), serde_json::json!({})), None);
+        assert!(none.unwrap().prepare.is_empty());
+        let one = serde_json::json!({ "prepare": "tools/prepare.py" });
+        let p = Project::from_metadata(&game(serde_json::json!({}), one), None).unwrap();
+        assert_eq!(p.prepare, vec!["tools/prepare.py"]);
+        let list = serde_json::json!({ "prepare": ["tools/prep.sh", "--quiet"] });
+        let p = Project::from_metadata(&game(serde_json::json!({}), list), None).unwrap();
+        assert_eq!(p.prepare, vec!["tools/prep.sh", "--quiet"]);
+        let bad = serde_json::json!({ "prepare": 3 });
+        assert!(Project::from_metadata(&game(serde_json::json!({}), bad), None).is_err());
     }
 
     #[test]
