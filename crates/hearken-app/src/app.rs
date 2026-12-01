@@ -53,6 +53,7 @@ impl<G: Game> App<G> {
         for event in self.ctx.controller.tick(dt) {
             self.dispatch(&event);
         }
+        self.ctx.note_rumble();
         // A screen that pushed or popped from a key must not also get this
         // frame's update.
         self.apply_pending();

@@ -33,7 +33,8 @@ Every Hearken game has these, without the game writing any of it:
   you move can go to another one, from Settings. Each change is saved at
   once.
 - **Game controllers**, through SDL2, with a spoken notice when one
-  disconnects.
+  disconnects, and rumble a game asks for with `ctx.rumble(Effect::thump(0.8))`
+  or holds with `ctx.hold_rumble`. Rumble has its own on/off in Settings.
 - **A help document** read a section at a time, which works before the game
   has saved anything.
 - **A game that keeps running when sound or speech fails.** Without a sound

@@ -54,6 +54,7 @@ pub use bindings::{Action, Chord, KeyBindings, NoAction, PadChord};
 pub use chat::{ChatConfig, ChatLevel};
 pub use clock::LocalTime;
 pub use commentary::{Commentary, Line};
+pub use controller::rumble;
 pub use controller::{ControllerManager, InputDevice};
 pub use ctx::{Ctx, CHANGES_CAP, PHASE_TARGET, SCREENS_TARGET, TRANSCRIPT_CAP, TRANSCRIPT_TARGET};
 pub use discord::{Discord, DiscordConfig, Presence};
