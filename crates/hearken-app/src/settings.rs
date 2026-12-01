@@ -260,6 +260,10 @@ impl Default for MenuSettings {
 pub struct ControllerSettings {
     pub enabled: bool,
     pub rumble: bool,
+    /// The player's controller keys: pad input (`"right_trigger"`,
+    /// `"mod+x"`) to the key it presses (`"r"`), an empty key for
+    /// nothing. Only changes are kept; see [`crate::pad_keys`].
+    pub keys: BTreeMap<String, String>,
 }
 
 impl Default for ControllerSettings {
@@ -267,6 +271,7 @@ impl Default for ControllerSettings {
         ControllerSettings {
             enabled: true,
             rumble: true,
+            keys: BTreeMap::new(),
         }
     }
 }

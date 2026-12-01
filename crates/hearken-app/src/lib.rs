@@ -23,6 +23,7 @@ pub mod logging;
 pub mod menu;
 #[cfg(feature = "online")]
 pub mod online;
+pub mod pad_keys;
 pub mod paths;
 pub mod phase;
 pub mod platform;
@@ -90,6 +91,7 @@ pub use input::{controller_key_map, ControllerAxis, ControllerButton, InputEvent
 pub use lobby::{LobbyConfig, NoticeLevel, NoticeState};
 #[cfg(feature = "online")]
 pub use online::{Connect, Online, OnlineConfig, OnlineError, Plan, Ticket};
+pub use pad_keys::{PadKey, PadKeys};
 pub use paths::Paths;
 pub use phase::{Phase, Phases};
 #[cfg(feature = "report")]

@@ -9,6 +9,7 @@ pub mod help;
 pub mod lobby;
 #[cfg(feature = "online")]
 pub mod online;
+pub mod pad_keys;
 pub mod pause;
 #[cfg(feature = "online")]
 pub mod players;
@@ -36,6 +37,7 @@ pub use lobby::{
 };
 #[cfg(feature = "online")]
 pub use online::OnlineAccountScreen;
+pub use pad_keys::PadKeysScreen;
 pub use pause::PauseScreen;
 #[cfg(feature = "online")]
 pub use players::PlayersScreen;

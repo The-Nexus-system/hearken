@@ -10,7 +10,7 @@ use crate::controller::rumble::Effect;
 use crate::controller::{ControllerManager, InputDevice};
 use crate::game::Game;
 use crate::held_keys::HeldKeys;
-use crate::input::InputEvent;
+use crate::input::{InputEvent, Key};
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::sound::{SoundConfig, UiSound, UiSounds, BUS_LABELS};
@@ -84,6 +84,18 @@ pub struct Ctx<G: Game> {
     /// The game's controls, with the player's changes. Change them through
     /// `KeyBindings::set_chord` and friends, then `save_bindings`.
     pub bindings: KeyBindings<G::Action>,
+    /// The player's controller keys: which keyboard key a free pad input
+    /// presses. Change them with `PadKeys::set`, then `save_pad_keys`.
+    pub pad_keys: crate::pad_keys::PadKeys,
+    /// The top screen's own controller keys (`State::pad_keys`), set by
+    /// the app before each frame's input.
+    pub(crate) screen_pad_keys: &'static [crate::pad_keys::PadKey],
+    /// The nearest screen's own controller keys, from the top of the stack
+    /// down: what Settings lists as the game's while it is open over play.
+    pub(crate) stack_pad_keys: &'static [crate::pad_keys::PadKey],
+    /// The key each pad button pressed as it went down, so its release lets
+    /// go of the same key whatever changed in between.
+    pub(crate) pad_held: Vec<(crate::input::ControllerButton, Key)>,
     /// The touch screen: whether the player is on it, and the hold in
     /// progress.
     pub(crate) touch: crate::touch::TouchState,
@@ -149,6 +161,7 @@ impl<G: Game> Ctx<G> {
         let mut controller = ControllerManager::detached(settings.controller.enabled);
         controller.set_rumble(settings.controller.rumble);
         let bindings = KeyBindings::from_saved(&settings.bindings);
+        let pad_keys = crate::pad_keys::PadKeys::from_saved(&settings.controller.keys);
         let sound = G::sound();
         let ui_sounds = sound.ui.clone();
         let delivery = Delivery::new(sound.pacer, G::verbosity());
@@ -198,6 +211,10 @@ impl<G: Game> Ctx<G> {
             held: HeldKeys::default(),
             controller,
             bindings,
+            pad_keys,
+            screen_pad_keys: &[],
+            stack_pad_keys: &[],
+            pad_held: Vec::new(),
             touch: crate::touch::TouchState {
                 active: crate::platform::MOBILE && !crate::platform::hardware_keyboard(),
                 ..Default::default()
@@ -677,6 +694,36 @@ impl<G: Game> Ctx<G> {
     pub fn save_bindings(&mut self) {
         self.bindings.store(&mut self.settings.bindings);
         self.save_settings();
+    }
+
+    /// Save the controller keys after a change.
+    pub fn save_pad_keys(&mut self) {
+        self.pad_keys.store(&mut self.settings.controller.keys);
+        self.save_settings();
+    }
+
+    /// The controller keys the nearest screen in play gives, under any
+    /// Settings or menu screen open over it.
+    pub fn stack_pad_keys(&self) -> &'static [crate::pad_keys::PadKey] {
+        self.stack_pad_keys
+    }
+
+    /// `key` as a prompt names it: on the controller, the pad input that
+    /// presses it on this screen ("the right trigger"), else the key
+    /// itself ("R").
+    pub fn key_name(&self, key: Key) -> String {
+        if self.controller.device() == InputDevice::Controller {
+            if let Some(chord) = self.pad_keys.input_for(key, self.screen_pad_keys) {
+                if self
+                    .bindings
+                    .pad_action_for(chord.button, chord.modified)
+                    .is_none()
+                {
+                    return chord.spoken();
+                }
+            }
+        }
+        crate::bindings::key_spoken_name(key)
     }
 
     /// The game action a key press or pad button means, by the player's
