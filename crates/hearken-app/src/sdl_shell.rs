@@ -22,6 +22,16 @@ pub struct SdlShell {
     pump: EventPump,
     last: Instant,
     redraw: bool,
+    video: sdl2::VideoSubsystem,
+    timer: Option<sdl2::TimerSubsystem>,
+    /// Reads gestures from SDL's finger events, on any platform with a
+    /// touch screen.
+    touch: crate::touch::Recognizer,
+    /// Whether the on-screen keyboard is up (phones only).
+    text_input: bool,
+    /// Whether the app is in the background, so each change is reported
+    /// once however many ways the system says it.
+    paused: bool,
     #[cfg(feature = "visuals")]
     display: crate::visuals::Renderer,
     #[cfg(feature = "visuals")]
@@ -36,6 +46,22 @@ impl SdlShell {
     }
 
     pub fn new(title: &str) -> Result<Self, String> {
+        crate::controller::sdl::enable_playstation_rumble();
+        if crate::platform::MOBILE {
+            // The accelerometer is not a controller, fingers are fingers
+            // and never a mouse, Android's back gesture reaches the game
+            // (as Escape) instead of closing it, and the screen turns with
+            // the device however the window was shaped.
+            sdl2::hint::set("SDL_ACCELEROMETER_AS_JOYSTICK", "0");
+            sdl2::hint::set("SDL_TOUCH_MOUSE_EVENTS", "0");
+            sdl2::hint::set("SDL_ANDROID_TRAP_BACK_BUTTON", "1");
+            if sdl2::hint::get("SDL_IOS_ORIENTATIONS").is_none() {
+                sdl2::hint::set(
+                    "SDL_IOS_ORIENTATIONS",
+                    "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight",
+                );
+            }
+        }
         let sdl = sdl2::init()?;
         let video = sdl.video()?;
         let mut window = video
@@ -57,7 +83,16 @@ impl SdlShell {
         let canvas = builder.build().map_err(|e| e.to_string())?;
         #[cfg(feature = "visuals")]
         let atlas = make_atlas(&canvas);
-        video.text_input().start();
+        // Typed characters arrive as text input. On a phone starting it
+        // raises the on-screen keyboard, so there it waits for a text field
+        // (`set_text_input`); a hardware keyboard's keys arrive regardless.
+        if crate::platform::MOBILE {
+            video.text_input().stop();
+        } else {
+            video.text_input().start();
+        }
+        crate::platform::install(title);
+        let timer = sdl.timer().ok();
         let pump = sdl.event_pump()?;
         Ok(SdlShell {
             sdl,
@@ -65,6 +100,11 @@ impl SdlShell {
             pump,
             last: Instant::now(),
             redraw: true,
+            video,
+            timer,
+            touch: crate::touch::Recognizer::new(),
+            text_input: false,
+            paused: false,
             #[cfg(feature = "visuals")]
             display: crate::visuals::Renderer::default(),
             #[cfg(feature = "visuals")]
@@ -127,7 +167,28 @@ impl Shell for SdlShell {
             // SDL invalidates texture contents on a reset; resend all glyphs.
             self.display.text.atlas.mark_all();
         }
-        translate_events(events)
+        let fingers = self.read_fingers(&events);
+        let mut out = translate_events(events);
+        out.extend(fingers);
+        out.extend(
+            crate::platform::poll()
+                .into_iter()
+                .filter_map(|event| event.input()),
+        );
+        self.note_pauses(&mut out);
+        out
+    }
+
+    fn set_text_input(&mut self, on: bool) {
+        if !crate::platform::MOBILE || on == self.text_input {
+            return;
+        }
+        self.text_input = on;
+        if on {
+            self.video.text_input().start();
+        } else {
+            self.video.text_input().stop();
+        }
     }
 
     fn render(&mut self, lines: &[String]) {
@@ -177,6 +238,78 @@ impl Shell for SdlShell {
         let dt = now.duration_since(self.last).as_secs_f64();
         self.last = now;
         dt.min(0.25)
+    }
+}
+
+impl SdlShell {
+    /// This frame's gestures: SDL's finger events through the recognizer,
+    /// then the time that passed. SDL reports a finger as a fraction of the
+    /// window; the recognizer's thresholds are in points.
+    fn read_fingers(&mut self, events: &[Event]) -> Vec<InputEvent> {
+        let mut out = Vec::new();
+        let (w, h) = self.canvas.window().size();
+        let dpi = self
+            .video
+            .display_dpi(self.canvas.window().display_index().unwrap_or(0))
+            .ok()
+            .map(|(diagonal, _, _)| diagonal);
+        let scale = crate::platform::pixels_per_point(dpi);
+        let (w, h) = (w as f32 / scale, h as f32 / scale);
+        let seconds = |timestamp: u32| f64::from(timestamp) / 1000.0;
+        for event in events {
+            match *event {
+                Event::FingerDown {
+                    timestamp,
+                    finger_id,
+                    x,
+                    y,
+                    ..
+                } => self
+                    .touch
+                    .finger_down(finger_id, x * w, y * h, seconds(timestamp), &mut out),
+                Event::FingerMotion {
+                    timestamp,
+                    finger_id,
+                    x,
+                    y,
+                    ..
+                } => self
+                    .touch
+                    .finger_move(finger_id, x * w, y * h, seconds(timestamp), &mut out),
+                Event::FingerUp {
+                    timestamp,
+                    finger_id,
+                    x,
+                    y,
+                    ..
+                } => self
+                    .touch
+                    .finger_up(finger_id, x * w, y * h, seconds(timestamp), &mut out),
+                // The app left the screen with fingers on it.
+                Event::AppWillEnterBackground { .. } => self.touch.cancel(&mut out),
+                _ => {}
+            }
+        }
+        if let Some(timer) = &self.timer {
+            self.touch.tick(seconds(timer.ticks()), &mut out);
+        }
+        out
+    }
+
+    /// Reports the app leaving and coming back once each, however many
+    /// ways the system said so (SDL's own events, the sound session).
+    fn note_pauses(&mut self, events: &mut Vec<InputEvent>) {
+        events.retain(|event| match event {
+            InputEvent::AppPaused => !std::mem::replace(&mut self.paused, true),
+            InputEvent::AppResumed => {
+                let was = std::mem::replace(&mut self.paused, false);
+                if was {
+                    crate::platform::wake_audio();
+                }
+                was
+            }
+            _ => true,
+        });
     }
 }
 
@@ -234,6 +367,9 @@ pub fn translate_events(raw: Vec<Event>) -> Vec<InputEvent> {
                     key,
                     mods: mods_from(keymod),
                 });
+                // A phone's keyboard sends the press, the release and then
+                // the text, so a release keeps the press waiting for it.
+                continue;
             }
             Event::ControllerButtonDown { which, button, .. } => {
                 out.push(InputEvent::ControllerButtonDown {
@@ -273,6 +409,8 @@ pub fn translate_events(raw: Vec<Event>) -> Vec<InputEvent> {
                 win_event: WindowEvent::FocusLost,
                 ..
             } => out.push(InputEvent::WindowFocusLost),
+            Event::AppWillEnterBackground { .. } => out.push(InputEvent::AppPaused),
+            Event::AppDidEnterForeground { .. } => out.push(InputEvent::AppResumed),
             Event::Quit { .. } => out.push(InputEvent::Quit),
             _ => {}
         }

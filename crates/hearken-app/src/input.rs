@@ -1,4 +1,6 @@
-//! Keyboard and controller input as screens see it.
+//! Keyboard, controller and touch input as screens see it.
+
+use crate::touch::Gesture;
 
 /// A key on the keyboard, as one of the SDL keycodes the game reads.
 /// `Other` carries any SDL keycode outside that set so text entry still sees its `text`.
@@ -226,6 +228,21 @@ pub enum InputEvent {
     ControllerRemoved {
         instance_id: u32,
     },
+    /// A touch gesture: a tap or a flick once, a hold as it begins and
+    /// then, with `repeat` set, at intervals until the fingers lift.
+    Gesture {
+        gesture: Gesture,
+        repeat: bool,
+    },
+    /// The fingers of a hold lifted. Taps and flicks have no end.
+    GestureEnd {
+        gesture: Gesture,
+    },
+    /// A phone or tablet sent the game to the background, or something
+    /// took its sound (a call, an alarm). A screen in play pauses.
+    AppPaused,
+    /// The game is in front again.
+    AppResumed,
     WindowFocusGained,
     /// SDL releases every key when the window loses focus; the app drops
     /// what it thinks is held with them, so alt-tabbing away mid-action can
@@ -301,6 +318,22 @@ impl InputEvent {
         }
     }
 
+    /// A gesture as it happens: a tap, a flick, or a hold beginning.
+    pub fn gesture(gesture: Gesture) -> InputEvent {
+        InputEvent::Gesture {
+            gesture,
+            repeat: false,
+        }
+    }
+
+    /// The gesture of a `Gesture` event, else `None`.
+    pub fn as_gesture(&self) -> Option<Gesture> {
+        match self {
+            InputEvent::Gesture { gesture, .. } => Some(*gesture),
+            _ => None,
+        }
+    }
+
     /// Whether this is one of the `CONTROLLER*` events the manager owns.
     pub fn is_controller_event(&self) -> bool {
         matches!(
@@ -330,6 +363,7 @@ impl InputEvent {
             self,
             InputEvent::KeyDown { repeat: true, .. }
                 | InputEvent::ControllerButtonDown { repeat: true, .. }
+                | InputEvent::Gesture { repeat: true, .. }
         )
     }
 

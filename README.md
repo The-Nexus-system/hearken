@@ -33,7 +33,8 @@ Every Hearken game has these, without the game writing any of it:
   you move can go to another one, from Settings. Each change is saved at
   once.
 - **Game controllers**, through SDL2, with a spoken notice when one
-  disconnects.
+  disconnects, and rumble a game asks for with `ctx.rumble(Effect::thump(0.8))`
+  or holds with `ctx.hold_rumble`. Rumble has its own on/off in Settings.
 - **A help document** read a section at a time, which works before the game
   has saved anything.
 - **A game that keeps running when sound or speech fails.** Without a sound
@@ -223,7 +224,10 @@ hearken play orinks-games/Freight-Fate
 ```
 
 Inside a game's own folder, `hearken play` alone builds and starts the
-copy you are in, changes and all. Each game's README has its own build
+copy you are in, changes and all. When the game uses an older Hearken than
+the latest, `hearken play` says so in one line. `hearken update` moves it:
+every Hearken pin in the game's `Cargo.toml` files and its `Cargo.lock` go
+to the newest Hearken. Build and play, then commit both files. Each game's README has its own build
 notes, such as Freight Fate's
 [Run from source](https://github.com/orinks-games/Freight-Fate#run-from-source).
 A private game's repository needs your git credentials, as any `git clone`
@@ -505,7 +509,24 @@ include = ["sounds", "README.md", "LICENSE"]  # the default
 app-name = "My Game"                          # the Mac app's name; the package's by default
 bundle-id = "com.example.my-game"             # the Mac app's ID; io.hearken.<package> by default
 icon = "icon.png"                             # the Mac app's icon, a square PNG or an .icns
+prepare = "tools/prepare.py"                  # run before every build (below)
 ```
+
+`hearken play` and `hearken release` build for the computer they run on:
+Windows on Windows, macOS on a Mac, Linux on Linux. `--windows`, `--macos`
+or `--linux` may name it; another computer's name is refused with one
+line. `--ios` builds for iPhone and iPad on a Mac with Xcode: `hearken
+release --ios` makes the app, and `hearken play --ios` starts it in the
+Simulator.
+
+A game that needs a step of its own before it builds, such as fetching
+private files that live beside it, names a script in `prepare` (or a list
+of the script and its arguments). Both commands run it from the workspace
+root before each build, with `play` or `release` as its last argument and
+the platform in `HEARKEN_TARGET`. A `.py` script runs with the Python 3
+found on the computer. Its output is shown, except lines like
+`hearken:env=NAME=VALUE`, which set NAME for the build. If it fails,
+nothing is built.
 
 A portable release carries `portable.txt`, so the game keeps its settings,
 saves and log in a `saves` folder beside it instead of the user's folder.
@@ -531,6 +552,13 @@ This stops browsing, not a determined person: the key is inside the program
 players run, and someone willing to take that program apart can find it.
 Any game that plays its own sounds on the player's computer has the same
 limit.
+
+`hearken release <game> --ios` builds the iPhone and iPad app on a Mac
+with Xcode: a signed `.ipa` in `dist/`, sent to TestFlight with
+`--upload`, or with `--simulator` an app installed and started on the
+Simulator. See [`docs/ios.md`](docs/ios.md). Games play there with
+gestures, declared per action beside the keys; see
+[`docs/touch.md`](docs/touch.md).
 
 ### Sealed saves
 

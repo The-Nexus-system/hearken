@@ -6,6 +6,8 @@
 pub mod agent_server;
 pub mod app;
 pub mod bindings;
+#[cfg(feature = "online")]
+pub mod chat;
 pub mod clock;
 pub mod commentary;
 pub mod controller;
@@ -21,6 +23,7 @@ pub mod menu;
 pub mod online;
 pub mod paths;
 pub mod phase;
+pub mod platform;
 #[cfg(feature = "report")]
 pub mod reports;
 pub mod run;
@@ -40,14 +43,18 @@ pub mod sync;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod text;
+pub mod touch;
 #[cfg(feature = "update")]
 pub mod updates;
 pub mod visuals;
 
 pub use app::App;
 pub use bindings::{Action, Chord, KeyBindings, NoAction, PadChord};
+#[cfg(feature = "online")]
+pub use chat::{ChatConfig, ChatLevel};
 pub use clock::LocalTime;
 pub use commentary::{Commentary, Line};
+pub use controller::rumble;
 pub use controller::{ControllerManager, InputDevice};
 pub use ctx::{Ctx, CHANGES_CAP, PHASE_TARGET, SCREENS_TARGET, TRANSCRIPT_CAP, TRANSCRIPT_TARGET};
 pub use discord::{Discord, DiscordConfig, Presence};
@@ -88,7 +95,7 @@ pub use screens::SettingsRow;
 pub use sdl_shell::SdlShell;
 pub use settings::{
     default_volume, AudioSettings, ControllerSettings, DiscordSettings, MenuSettings,
-    OnlineSettings, ReportSettings, Settings, UpdateSettings,
+    OnlineSettings, ReportSettings, Settings, TouchSettings, UpdateSettings,
 };
 pub use shell::{HeadlessShell, Shell, FRAME_SECONDS};
 pub use sound::{SoundConfig, UiSound, UiSounds, BUS_LABELS};
@@ -102,5 +109,6 @@ pub use state::{Reveal, StackOp, State};
 pub use status_key::StatusKey;
 #[cfg(feature = "testing")]
 pub use testing::Headless;
+pub use touch::{Direction, Gesture, Haptic, Recognizer, TouchMode, Tuning};
 #[cfg(feature = "update")]
 pub use updates::{UpdateConfig, Updates};

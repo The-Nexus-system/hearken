@@ -6,13 +6,15 @@ mod practice;
 mod sound;
 mod title;
 
-use hearken::{Action, Chord, ControllerButton, Key, PadChord};
+use hearken::{Action, Chord, ControllerButton, Gesture, Key, PadChord};
 
 pub use practice::Practice;
 pub use title::Title;
 
 /// The help document, compiled in.
 pub const HELP: &str = include_str!("../help.md");
+/// The same document for the touch screen, naming gestures instead of keys.
+pub const HELP_TOUCH: &str = include_str!("../help_touch.md");
 
 pub struct HelloGame;
 
@@ -69,6 +71,14 @@ impl Action for HelloAction {
         match self {
             HelloAction::Count => const { &[PadChord::plain(ControllerButton::A)] },
             HelloAction::Throttle => const { &[PadChord::plain(ControllerButton::X)] },
+        }
+    }
+    /// On a touch screen: the commonest action gets the simplest gesture,
+    /// and one that is held gets a swipe and hold.
+    fn default_gestures(self) -> &'static [Gesture] {
+        match self {
+            HelloAction::Count => &[Gesture::DOUBLE_TAP],
+            HelloAction::Throttle => &[Gesture::HOLD_UP],
         }
     }
 }

@@ -226,3 +226,21 @@ fn empty_instructions_are_left_out_on_arrival_but_f1_still_explains() {
     h.press(Key::F1);
     assert_eq!(h.spoken(), [INSTRUCTIONS]);
 }
+
+#[test]
+fn a_text_field_names_gestures_on_a_touch_screen() {
+    let mut h = Headless::new(TestData::default(), Probe::new("root"));
+    h.app.ctx.set_uses_touch(true);
+    h.clear();
+    h.app.ctx.push(TextEntryScreen::<TestGame>::new(
+        "New player",
+        "Name",
+        |_ctx: &mut Ctx<TestGame>, _text: &str| {},
+    ));
+    h.frame(0.0);
+    let spoken = h.spoken().join(" ");
+    assert!(spoken.contains("Type, then double tap."), "{spoken}");
+    for key in ["Enter", "Escape", "Home", "Left"] {
+        assert!(!spoken.contains(key), "{key} in {spoken}");
+    }
+}
