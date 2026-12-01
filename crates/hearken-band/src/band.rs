@@ -300,6 +300,14 @@ impl Band {
         self.turning = Some(song);
     }
 
+    /// A snare fill over the last beat of the bar queued now: a lift the
+    /// game asks for, such as a boost. Nothing without drums.
+    pub fn fill(&mut self, audio: &Audio) {
+        if matches!(self.state, BandState::CountingIn | BandState::Playing) {
+            self.queue_fill(audio.clock_s());
+        }
+    }
+
     /// Whether a turn is waiting for the next bar line.
     pub fn is_turning(&self) -> bool {
         self.turning.is_some()
