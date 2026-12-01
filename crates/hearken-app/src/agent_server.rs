@@ -119,6 +119,12 @@ enum Ask {
     },
     Hold(Chord),
     Release(Chord),
+    /// A touch gesture, or (`lift`) the fingers of a swipe and hold
+    /// coming up.
+    Gesture {
+        gesture: crate::touch::Gesture,
+        lift: bool,
+    },
     Wait(f64),
     WaitFor {
         text: String,
@@ -146,6 +152,7 @@ fn tools() -> Value {
         { "name": "press", "description": "Press and release a key (times: repeat count, default 1), then return what was heard. settle: seconds to keep listening after the key comes up (default 0.6; 0 replies at once, for timing-critical play).", "inputSchema": { "type": "object", "properties": { "key": key, "times": { "type": "integer", "minimum": 1, "maximum": MAX_REPEAT }, "settle": { "type": "number", "minimum": 0, "maximum": MAX_WAIT_SECONDS } }, "required": ["key"] } },
         { "name": "hold", "description": "Hold a key down until release.", "inputSchema": { "type": "object", "properties": { "key": key }, "required": ["key"] } },
         { "name": "release", "description": "Let a held key go.", "inputSchema": { "type": "object", "properties": { "key": key }, "required": ["key"] } },
+        { "name": "gesture", "description": "A touch gesture, as on a phone, then what was heard: tap, double_tap, triple_tap, flick_up/down/left/right, hold_up/down/left/right (a swipe and hold) or hold, with 2_ or 3_ in front for more fingers (2_tap stops speech, 2_flick_down goes back, 2_flick_up is help). A hold lasts until the same gesture is sent with lift: true.", "inputSchema": { "type": "object", "properties": { "gesture": { "type": "string" }, "lift": { "type": "boolean" } }, "required": ["gesture"] } },
         { "name": "wait", "description": "Let the game run for some seconds, then return what was heard.", "inputSchema": { "type": "object", "properties": { "seconds": { "type": "number", "minimum": 0, "maximum": MAX_WAIT_SECONDS } }, "required": ["seconds"] } },
         { "name": "wait_for", "description": "Run until a spoken line contains text (case-insensitive), or seconds pass.", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "seconds": { "type": "number", "minimum": 0, "maximum": MAX_WAIT_SECONDS } }, "required": ["text"] } },
         { "name": "lockstep", "description": "Hold game time still between tool calls (on: true), so the game waits while you think and a cue can be answered in time however long the round trip. Time then passes only inside a call: the frames a press, hold or release takes and its settle, and wait and wait_for. Use press with settle 0 to answer a cue and freeze again at once. Sound already playing plays on. Off (false), the default, runs on the wall clock, which a person playing alongside needs.", "inputSchema": { "type": "object", "properties": { "on": { "type": "boolean" } }, "required": ["on"] } },
@@ -186,6 +193,13 @@ fn parse_call(params: &Value) -> Result<Ask, String> {
         },
         "hold" => Ask::Hold(parse_chord(args)?),
         "release" => Ask::Release(parse_chord(args)?),
+        "gesture" => Ask::Gesture {
+            gesture: args["gesture"]
+                .as_str()
+                .and_then(crate::touch::Gesture::parse)
+                .ok_or("gesture is required: tap, double_tap, 2_tap, flick_right, 2_flick_down, hold_up, ...")?,
+            lift: args["lift"].as_bool().unwrap_or(false),
+        },
         "wait" => Ask::Wait(seconds(args, 1.0)),
         "wait_for" => Ask::WaitFor {
             text: args["text"]
@@ -527,6 +541,14 @@ impl AgentServer {
                 key: chord.key,
                 mods: chord.mods,
             }),
+            Ask::Gesture {
+                gesture,
+                lift: false,
+            } => events.push(InputEvent::gesture(gesture)),
+            Ask::Gesture {
+                gesture,
+                lift: true,
+            } => events.push(InputEvent::GestureEnd { gesture }),
             Ask::Wait(s) => job.left = s,
             Ask::WaitFor { seconds, ref text } => {
                 job.left = seconds;
@@ -676,6 +698,27 @@ mod tests {
         ));
         let ctrl = key_down(Chord::parse("ctrl+a").unwrap());
         assert!(matches!(ctrl, InputEvent::KeyDown { text: None, .. }));
+    }
+
+    #[test]
+    fn gestures_parse() {
+        let flick = json!({ "name": "gesture", "arguments": { "gesture": "2_flick_down" } });
+        assert!(matches!(
+            parse_call(&flick),
+            Ok(Ask::Gesture {
+                gesture: crate::touch::Gesture::TWO_FINGER_FLICK_DOWN,
+                lift: false
+            })
+        ));
+        let lift =
+            json!({ "name": "gesture", "arguments": { "gesture": "hold_up", "lift": true } });
+        assert!(matches!(
+            parse_call(&lift),
+            Ok(Ask::Gesture { lift: true, .. })
+        ));
+        assert!(
+            parse_call(&json!({ "name": "gesture", "arguments": { "gesture": "wave" } })).is_err()
+        );
     }
 
     #[test]

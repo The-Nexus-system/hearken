@@ -80,6 +80,12 @@ sdl2 = { workspace = true, features = ["bundled", "static-link"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 sdl2 = { workspace = true, features = ["bundled", "static-link"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+sdl2 = { workspace = true, features = ["bundled", "static-link"] }
+
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 tempfile.workspace = true
 # Release archives for the update tests.

@@ -78,7 +78,15 @@ fn default_backend(_prefix: &str) -> Result<Box<dyn Backend>, String> {
 }
 
 /// Run `G` until the player quits. Returns the process exit code.
+///
+/// On iPhone and iPad the main thread belongs to UIKit: this hands it over
+/// and runs the game from inside the application, so a game's `main` is
+/// the same on every platform.
 pub fn run<G: Game>(game: G::Data, first: impl FnOnce() -> Box<dyn State<G>>) -> i32 {
+    crate::platform::launch(move || run_game::<G>(game, first))
+}
+
+fn run_game<G: Game>(game: G::Data, first: impl FnOnce() -> Box<dyn State<G>>) -> i32 {
     // An agent session waits for its first tool call before anything opens,
     // saves in a sandbox, and holds a lock of its own (see `agent_server`).
     #[cfg(feature = "agent-server")]
@@ -158,6 +166,7 @@ pub fn run<G: Game>(game: G::Data, first: impl FnOnce() -> Box<dyn State<G>>) ->
         ctx.settings.controller.enabled,
         Some(shell.controller_factory()),
     );
+    ctx.controller.set_rumble(ctx.settings.controller.rumble);
     ctx.notices.extend(notice);
     ctx.notices.extend(sounds.notice);
     #[cfg(feature = "update")]

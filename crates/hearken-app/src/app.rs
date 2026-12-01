@@ -3,9 +3,10 @@
 use crate::controller::CONTROLLER_DISCONNECTED;
 use crate::ctx::Ctx;
 use crate::game::Game;
-use crate::input::{InputEvent, Key};
+use crate::input::{InputEvent, Key, Mods};
 use crate::shell::Shell;
 use crate::state::{Reveal, StackOp, State};
+use crate::touch::{menu_key, system_key, Gesture, Haptic, TouchMode};
 
 /// Rounds of stack changes applied at once. An `enter` may queue more, and a
 /// screen that always does would otherwise hang the game.
@@ -52,6 +53,7 @@ impl<G: Game> App<G> {
         for event in self.ctx.controller.tick(dt) {
             self.dispatch(&event);
         }
+        self.ctx.note_rumble();
         // A screen that pushed or popped from a key must not also get this
         // frame's update.
         self.apply_pending();
@@ -128,10 +130,32 @@ impl<G: Game> App<G> {
             InputEvent::WindowFocusLost => {
                 self.ctx.held.clear();
                 self.ctx.controller.release_all();
+                self.end_hold();
             }
             InputEvent::KeyDown { key, mods, .. } => {
                 self.ctx.held.press(*key, *mods);
                 self.ctx.controller.note_keyboard();
+                self.ctx.touch.active = false;
+            }
+            InputEvent::Gesture { gesture, repeat } => {
+                self.ctx.touch.active = true;
+                if !repeat {
+                    self.ctx.haptic(if gesture.is_hold() {
+                        Haptic::Hold
+                    } else {
+                        Haptic::Step
+                    });
+                }
+            }
+            // Nothing held before the game left the screen is held now.
+            InputEvent::AppPaused => {
+                self.ctx.held.clear();
+                self.ctx.controller.release_all();
+                self.end_hold();
+            }
+            InputEvent::AppResumed => {
+                self.ctx.speech.request_refresh();
+                self.ctx.held.clear_pulses();
             }
             InputEvent::KeyUp { key, mods } => self.ctx.held.release(*key, *mods),
             // Only the bound pad's presses and releases, and its removal,
@@ -139,6 +163,9 @@ impl<G: Game> App<G> {
             e if e.is_controller_event() => {
                 if !self.ctx.controller.process_event(e) {
                     return false;
+                }
+                if matches!(e, InputEvent::ControllerButtonDown { .. }) {
+                    self.ctx.touch.active = false;
                 }
                 if self.ctx.controller.take_disconnect() {
                     self.ctx.say(CONTROLLER_DISCONNECTED);
@@ -149,8 +176,105 @@ impl<G: Game> App<G> {
         true
     }
 
+    /// Ends the swipe and hold in progress, telling the top screen.
+    fn end_hold(&mut self) {
+        if let Some(gesture) = self.ctx.touch.held.take() {
+            if let Some(top) = self.states.last_mut() {
+                top.handle_input(&mut self.ctx, &InputEvent::GestureEnd { gesture });
+            }
+        }
+    }
+
+    /// A gesture, by what the top screen wants from the touch screen.
+    ///
+    /// A two-finger tap stops speech everywhere. On a menu
+    /// ([`TouchMode::Menu`]) a gesture presses the key the menu reads for
+    /// it, and one with no key reaches the screen as itself. In play
+    /// ([`TouchMode::Play`]) a gesture the game bound to an action reaches
+    /// the screen as itself, a swipe and hold with no action of its own
+    /// arriving as its flick, again and again; the two-finger flicks down
+    /// and up press Escape and F1 unless the game bound them; and anything
+    /// else reaches the screen as itself too, for a screen that reads
+    /// gestures without actions.
+    fn dispatch_gesture(&mut self, gesture: Gesture, repeat: bool) {
+        if gesture == Gesture::TWO_FINGER_TAP {
+            self.ctx.stop_speech();
+            return;
+        }
+        let mode = self
+            .states
+            .last()
+            .map_or(TouchMode::Menu, |top| top.touch_mode());
+        let bound = self.ctx.bindings.gesture_action_for(gesture).is_some();
+        let key = match mode {
+            TouchMode::Menu => menu_key(gesture),
+            TouchMode::Play if bound => None,
+            TouchMode::Play => system_key(gesture),
+        };
+        if let Some(key) = key {
+            // A hold repeats a move, never a choice, a way back or help:
+            // the screen under the one it closed would take the repeat.
+            if repeat && matches!(key, Key::Escape | Key::F1 | Key::Return) {
+                return;
+            }
+            self.ctx.touch.pressing_for_gesture = true;
+            self.dispatch(&InputEvent::KeyDown {
+                key,
+                mods: Mods::NONE,
+                text: None,
+                repeat,
+            });
+            self.ctx.touch.pressing_for_gesture = false;
+            return;
+        }
+        // A hold the game gave no action of its own is its flick's action
+        // for as long as it lasts.
+        let exact = |g: Gesture| {
+            <G::Action as crate::bindings::Action>::all()
+                .iter()
+                .any(|action| self.ctx.bindings.gestures(*action).contains(&g))
+        };
+        // The hold itself is what is held, so `action_held` is true and the
+        // lift reaches the screen even when the hold arrives as its flick.
+        if gesture.is_hold() && !repeat {
+            self.ctx.touch.held = Some(gesture);
+        }
+        let gesture = match gesture.as_flick() {
+            Some(flick) if mode == TouchMode::Play && bound && !exact(gesture) => flick,
+            _ => gesture,
+        };
+        if let Some(top) = self.states.last_mut() {
+            top.handle_input(&mut self.ctx, &InputEvent::Gesture { gesture, repeat });
+        }
+    }
+
     /// The keys that work on every screen, else the top screen.
     fn dispatch(&mut self, event: &InputEvent) {
+        match event {
+            InputEvent::Gesture { gesture, repeat } => {
+                return self.dispatch_gesture(*gesture, *repeat);
+            }
+            // Only a hold the screen was told about ends.
+            InputEvent::GestureEnd { gesture } => {
+                if self.ctx.touch.held == Some(*gesture) {
+                    self.end_hold();
+                }
+                return;
+            }
+            InputEvent::AppPaused => {
+                if let Some(top) = self.states.last_mut() {
+                    top.app_paused(&mut self.ctx);
+                }
+                return;
+            }
+            InputEvent::AppResumed => {
+                if let Some(top) = self.states.last_mut() {
+                    top.app_resumed(&mut self.ctx);
+                }
+                return;
+            }
+            _ => {}
+        }
         match event.pressed() {
             // Modifier state is already recorded by admit(). A modifier alone
             // is not a command: forwarding it makes games announce an invalid
@@ -238,6 +362,8 @@ impl<G: Game> App<G> {
             let dt = shell.frame();
             let dt = before(self, &mut events, dt);
             self.step(events, dt);
+            // A phone raises its on-screen keyboard only for a text field.
+            shell.set_text_input(self.states.last().is_some_and(|s| s.takes_text()));
             shell.render_scene(&self.visual_scene());
         }
         G::on_exit(&mut self.ctx);
@@ -342,9 +468,11 @@ impl<G: Game> App<G> {
     }
 
     fn apply_pending(&mut self) {
-        // A new screen never inherits the last one's held keys.
+        // A new screen never inherits the last one's held keys, or the
+        // swipe it was holding.
         if self.ctx.has_pending() {
             self.ctx.held.clear_pulses();
+            self.end_hold();
         }
         for _ in 0..MAX_STACK_ROUNDS {
             if !self.ctx.has_pending() {

@@ -13,7 +13,7 @@ const PORTABLE_MARKER: &str = "portable.txt";
 
 /// The folder the engine reads sounds from, which `pack = true` ships as
 /// `sounds.pak`.
-const SOUNDS: &str = "sounds";
+pub(crate) const SOUNDS: &str = "sounds";
 
 /// The variable `hearken-pack`'s build script reads the release's key from.
 const PACK_KEY_VAR: &str = "HEARKEN_PACK_KEY";
@@ -30,6 +30,10 @@ pub struct Options {
     pub channel: String,
     /// A Markdown file of release notes for the update manifest.
     pub notes: Option<PathBuf>,
+    /// Added to the package's file names, after the platform, so copies of
+    /// one version built for different channels can be published side by
+    /// side in one GitHub release: `my-game-1.2.0-windows-x64-for-beta.zip`.
+    pub label: Option<String>,
 }
 
 impl Default for Options {
@@ -37,6 +41,7 @@ impl Default for Options {
         Options {
             channel: hearken_update::DEFAULT_CHANNEL.to_string(),
             notes: None,
+            label: None,
         }
     }
 }
@@ -49,6 +54,13 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
             "The channel {:?} may hold only lowercase letters, digits and hyphens, like beta.",
             options.channel
         ));
+    }
+    if let Some(label) = &options.label {
+        if !hearken_update::manifest::is_channel(label) {
+            return Err(format!(
+                "The label {label:?} may hold only lowercase letters, digits and hyphens, like for-beta."
+            ));
+        }
     }
     let notes = match &options.notes {
         Some(path) => read_notes(path)?,
@@ -95,7 +107,12 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
     // The platform part of the name, the one `hearken play --download`
     // looks for and the update manifest names.
     let platform = hearken_update::platform::current();
-    let stem = format!("{}-{}-{platform}", project.package, project.version);
+    let stem = archive_stem(
+        &project.package,
+        &project.version,
+        &platform,
+        options.label.as_deref(),
+    );
     let dist = project.dir.join("dist");
     // An earlier release's module is not this one's.
     let stale = format!("{}-{}-rules-", project.package, project.version);
@@ -224,7 +241,7 @@ pub fn release(project: &Project, options: &Options) -> Result<PathBuf, String> 
 /// The update identity a release is built with. Empty, every variable is
 /// still set, so none in the developer's shell reaches a release.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct UpdateIdentity {
+pub(crate) struct UpdateIdentity {
     key: String,
     game: String,
     version: String,
@@ -392,7 +409,7 @@ fn make_archive(dist: &Path, stem: &str) -> Result<PathBuf, String> {
 /// The keys, rules ID and update identity a release's build gets: all
 /// always set, empty when unused, so none in the developer's shell reaches
 /// a release.
-fn key_env<'a>(
+pub(crate) fn key_env<'a>(
     pack: &'a str,
     seal: &'a str,
     rules: &'a str,
@@ -413,13 +430,23 @@ fn key_env<'a>(
 
 /// The rules module's name in `dist`: the game, its version, and the
 /// start of its ID, since each platform's release may build its own.
+/// The package's file name without its extension:
+/// `my-game-1.2.0-windows-x64`, or with a label
+/// `my-game-1.2.0-windows-x64-for-beta`.
+fn archive_stem(package: &str, version: &str, platform: &str, label: Option<&str>) -> String {
+    match label {
+        Some(label) => format!("{package}-{version}-{platform}-{label}"),
+        None => format!("{package}-{version}-{platform}"),
+    }
+}
+
 fn rules_file_name(package: &str, version: &str, id: &str) -> String {
     format!("{package}-{version}-rules-{}.wasm", &id[..id.len().min(12)])
 }
 
 /// Refuses a packed release of a game whose Hearken predates sound packs:
 /// its program could not read `sounds.pak` and would play no sounds.
-fn engine_reads_packs(dir: &Path) -> Result<(), String> {
+pub(crate) fn engine_reads_packs(dir: &Path) -> Result<(), String> {
     let lock = std::fs::read_to_string(dir.join("Cargo.lock")).unwrap_or_default();
     if lock.contains("name = \"hearken-pack\"") {
         Ok(())
@@ -435,7 +462,7 @@ fn engine_reads_packs(dir: &Path) -> Result<(), String> {
 /// Writes `sounds` into the stage as `sounds.pak`, checks it opens with
 /// `key`, and copies any file in it that is not a sound (credits, say) loose
 /// into the stage's `sounds` folder.
-fn pack(sounds: &Path, stage: &Path, key: &[u8; 32]) -> Result<(), String> {
+pub(crate) fn pack(sounds: &Path, stage: &Path, key: &[u8; 32]) -> Result<(), String> {
     let out = stage.join(hearken_pack::FILE_NAME);
     let written = hearken_pack::write(sounds, &out, key)
         .map_err(|e| format!("Could not pack {}: {e}", sounds.display()))?;
@@ -577,7 +604,7 @@ fn vc_arch(arch: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Copies a file, or a folder and everything in it.
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("Could not copy {}: {e}", from.display());
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(fail)?;
@@ -596,8 +623,8 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        directml_notices, engine_reads_packs, key_env, read_notes, require_sdl2, rfc3339,
-        rules_file_name, vc_arch, write_manifest, ManifestFor, UpdateIdentity,
+        archive_stem, directml_notices, engine_reads_packs, key_env, read_notes, require_sdl2,
+        rfc3339, rules_file_name, vc_arch, write_manifest, ManifestFor, UpdateIdentity,
     };
 
     #[test]
@@ -764,6 +791,22 @@ mod tests {
         assert!(engine_reads_packs(dir.path()).is_err());
         std::fs::write(&lock, "[[package]]\nname = \"hearken-pack\"\n").unwrap();
         assert!(engine_reads_packs(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn a_label_follows_the_platform() {
+        assert_eq!(
+            archive_stem("my-game", "1.2.0", "windows-x64", None),
+            "my-game-1.2.0-windows-x64"
+        );
+        assert_eq!(
+            archive_stem("my-game", "1.2.0", "windows-x64", Some("for-beta")),
+            "my-game-1.2.0-windows-x64-for-beta"
+        );
+        assert_eq!(
+            hearken_update::index::index_name("my-game-1.2.0-windows-x64-for-beta.zip").as_deref(),
+            Some("my-game-1.2.0-windows-x64-for-beta.index.json")
+        );
     }
 
     #[test]

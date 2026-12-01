@@ -1,8 +1,8 @@
 use hearken::menu::{Menu, MenuCore, MenuItem};
 use hearken::screens::{HelpScreen, SettingsScreen};
-use hearken::Ctx;
+use hearken::{platform, Ctx};
 
-use crate::{HelloGame, Practice, HELP};
+use crate::{HelloGame, Practice, HELP, HELP_TOUCH};
 
 pub struct Title {
     menu: MenuCore<Self, HelloGame>,
@@ -59,18 +59,25 @@ impl Menu for Title {
             })
             .help("Speech, the controls, and the controller."),
             MenuItem::new("Help", |_s: &mut Self, ctx: &mut Ctx<HelloGame>| {
-                ctx.push(HelpScreen::<HelloGame>::new(HELP))
+                ctx.push(HelpScreen::<HelloGame>::new(HELP).with_touch(HELP_TOUCH))
             })
             .help("How to play."),
-            MenuItem::new("Quit", |_s: &mut Self, ctx: &mut Ctx<HelloGame>| ctx.quit())
-                .help("Close the game."),
         ]);
+        // A phone app is left with the Home gesture, not a Quit row.
+        if !platform::MOBILE {
+            items.push(
+                MenuItem::new("Quit", |_s: &mut Self, ctx: &mut Ctx<HelloGame>| ctx.quit())
+                    .help("Close the game."),
+            );
+        }
         items
     }
 
     /// The root of the stack never pops: that would end the run with no
     /// warning.
     fn on_escape(&mut self, ctx: &mut Ctx<HelloGame>) {
-        ctx.say("Press Enter on Quit to leave.");
+        if !platform::MOBILE {
+            ctx.say("Press Enter on Quit to leave.");
+        }
     }
 }

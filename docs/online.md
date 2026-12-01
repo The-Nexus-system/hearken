@@ -384,7 +384,11 @@ needs them (`Need::Export`), hands over the account's copy to merge
 (`Need::Merge`) together with the base, the last copy this computer and the
 account agreed on (kept sealed in the vault as `sync-<name>-base`), so the
 game can merge three ways, and stops at `NeedsChoice` the first time an
-account meets a computer that already has progress of its own. A file with
+account meets a computer that already has progress of its own. It fetches
+the account's copy first and asks only once that copy opens here, so a
+developer build meeting a release's save is never asked. The answer is kept
+as soon as it is given: Combine remembers the account even if the merge or
+upload does not finish, and Keep apart turns syncing off. A file with
 no progress never goes up to an empty account. When the server no longer
 knows the token, the sync stops with `SyncEvent::SignedOut` for the game to
 tell the player. `hearken::sync::testing::FakeSaves` answers the routes in

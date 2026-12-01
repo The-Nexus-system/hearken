@@ -474,3 +474,89 @@ fn base64_round_trips() {
     assert_eq!(unbase64("abc"), None);
     assert_eq!(unbase64("ab!c"), None);
 }
+
+#[test]
+fn a_copy_this_build_cannot_open_is_never_asked_about() {
+    // A developer build (no key) with progress of its own meets the
+    // account's copy a release sealed.
+    let (server, key) = setup();
+    let mut one = computer(&server, &key, Some(ONE));
+    one.play(40, "");
+    one.settle();
+    let mut two = computer(&server, &key, Some(TWO));
+    two.vault = Vault::with_key(two._dir.path(), None);
+    two.play(70, "");
+    for start in 0..3 {
+        two.sync = FileSync::new(SyncConfig::new("records", "records.json", 1));
+        assert_eq!(two.settle(), "blocked-unreadable", "start {start}");
+        assert!(two.events.is_empty(), "start {start}: {:?}", two.events);
+    }
+    assert_eq!(two.save["best"], json!(70));
+    assert_eq!(server.kept("ada", "records").len(), 1);
+}
+
+#[test]
+fn combine_is_remembered_even_when_the_merge_never_finishes() {
+    let (server, key) = setup();
+    let mut one = computer(&server, &key, Some(ONE));
+    one.play(40, "diary-1");
+    one.settle();
+    let mut two = computer(&server, &key, Some(TWO));
+    two.play(70, "");
+    assert_eq!(two.settle(), "needs-choice");
+    two.sync.choose(&mut two.vault, Choice::Combine);
+    // The game closes before the merge.
+    assert_eq!(*two.sync.state(), SyncState::Merging);
+
+    for start in 0..3 {
+        two.sync = FileSync::new(SyncConfig::new("records", "records.json", 1));
+        two.events.clear();
+        assert_eq!(two.settle(), "up-to-date", "start {start}");
+        assert!(
+            !two.events.contains(&SyncEvent::NeedsChoice),
+            "start {start}: {:?}",
+            two.events
+        );
+    }
+    assert_eq!(two.save, json!({"best": 70, "unlocks": ["diary-1"]}));
+}
+
+#[test]
+fn combine_is_remembered_when_the_upload_fails() {
+    let (server, key) = setup();
+    let mut one = computer(&server, &key, Some(ONE));
+    one.play(40, "");
+    one.settle();
+    let mut two = computer(&server, &key, Some(TWO));
+    two.play(70, "");
+    assert_eq!(two.settle(), "needs-choice");
+    server.set_offline(true);
+    two.sync.choose(&mut two.vault, Choice::Combine);
+    assert_eq!(two.settle(), "offline");
+
+    server.set_offline(false);
+    two.sync = FileSync::new(SyncConfig::new("records", "records.json", 1));
+    two.events.clear();
+    assert_eq!(two.settle(), "up-to-date");
+    assert!(
+        !two.events.contains(&SyncEvent::NeedsChoice),
+        "{:?}",
+        two.events
+    );
+    assert_eq!(two.save["best"], json!(70));
+}
+
+#[test]
+fn closing_without_an_answer_asks_again() {
+    let (server, key) = setup();
+    let mut one = computer(&server, &key, Some(ONE));
+    one.play(40, "");
+    one.settle();
+    let mut two = computer(&server, &key, Some(TWO));
+    two.play(70, "");
+    assert_eq!(two.settle(), "needs-choice");
+    two.sync = FileSync::new(SyncConfig::new("records", "records.json", 1));
+    two.events.clear();
+    assert_eq!(two.settle(), "needs-choice");
+    assert_eq!(two.events, [SyncEvent::NeedsChoice]);
+}

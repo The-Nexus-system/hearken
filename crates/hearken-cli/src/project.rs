@@ -15,6 +15,15 @@
 //! app-name = "My Game"                             # the Mac app's name
 //! bundle-id = "com.example.my-game"                # the Mac app's ID
 //! icon = "icon.png"                                # the Mac app's icon (.png or .icns)
+//! prepare = "tools/prepare.py"                     # run before every build (see `prepare`)
+//!
+//! [package.metadata.hearken.ios]                   # `hearken release --ios`; every key optional
+//! bundle-id = "com.example.my-game"                # when the phone app's differs
+//! app-name = "My Game"                             # when the name under the icon differs
+//! icon = "icon-ios.png"                            # 1024 px square .png, no transparency
+//! orientations = ["portrait", "landscape"]         # the default; also upside-down, landscape-left, landscape-right
+//! min-ios = "15.0"                                 # the default
+//! features = ["online"]                            # Cargo features for the phone, in place of the defaults
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -60,6 +69,46 @@ pub struct Project {
     /// The Mac app's icon, relative to `dir`: a `.png` (1024 pixels square
     /// is best) or an `.icns`.
     pub icon: Option<String>,
+    /// What `hearken release --ios` reads besides the above.
+    pub ios: Ios,
+    /// The game's own step before every build: a script and its
+    /// arguments, relative to `dir` (see `prepare`).
+    pub prepare: Vec<String>,
+}
+
+/// `[package.metadata.hearken.ios]`: the iPhone and iPad app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ios {
+    /// `bundle-id`: the app's bundle identifier, when it differs from the
+    /// Mac app's.
+    pub bundle_id: Option<String>,
+    /// `app-name`: the name under the icon, when it differs.
+    pub app_name: Option<String>,
+    /// `icon`: a `.png`, 1024 pixels square with no transparency, when the
+    /// Mac app's icon is not one.
+    pub icon: Option<String>,
+    /// `orientations`: the ways the screen may turn, any of `portrait`,
+    /// `upside-down`, `landscape`, `landscape-left` and `landscape-right`.
+    pub orientations: Vec<String>,
+    /// `min-ios`: the oldest iOS the app runs on.
+    pub min_ios: String,
+    /// `features`: the Cargo features the phone build turns on, in place
+    /// of the package's defaults. Unset: the defaults, without the agent
+    /// server.
+    pub features: Option<Vec<String>>,
+}
+
+impl Default for Ios {
+    fn default() -> Self {
+        Ios {
+            bundle_id: None,
+            app_name: None,
+            icon: None,
+            orientations: vec!["portrait".into(), "landscape".into()],
+            min_ios: "15.0".into(),
+            features: None,
+        }
+    }
 }
 
 /// Whether `id` is a valid bundle identifier: dot-separated parts of
@@ -181,6 +230,53 @@ impl Project {
             }
             None => format!("io.hearken.{}", bundle_part(&name)),
         };
+        let phone = &hearken["ios"];
+        let mut ios = Ios::default();
+        match phone["bundle-id"].as_str() {
+            Some(id) if is_bundle_id(id) => ios.bundle_id = Some(id.to_string()),
+            Some(id) => {
+                return Err(format!(
+                    "ios.bundle-id {id:?} may hold only letters, digits, dots and hyphens."
+                ))
+            }
+            None => {}
+        }
+        ios.app_name = phone["app-name"].as_str().map(String::from);
+        ios.icon = phone["icon"].as_str().map(String::from);
+        if phone.get("orientations").is_some() {
+            ios.orientations = strings(&phone["orientations"]);
+            if let Some(bad) = ios
+                .orientations
+                .iter()
+                .find(|name| !crate::ios::is_orientation(name))
+            {
+                return Err(format!(
+                    "ios.orientations: {bad:?} is not one of portrait, upside-down, landscape, \
+                     landscape-left, landscape-right."
+                ));
+            }
+            if ios.orientations.is_empty() {
+                return Err("ios.orientations names no orientation.".into());
+            }
+        }
+        if let Some(min) = phone["min-ios"].as_str() {
+            ios.min_ios = min.to_string();
+        }
+        if phone.get("features").is_some() {
+            ios.features = Some(strings(&phone["features"]));
+        }
+        let prepare = match hearken.get("prepare") {
+            None => Vec::new(),
+            Some(Value::String(script)) if !script.is_empty() => vec![script.clone()],
+            Some(list @ Value::Array(_)) if !strings(list).is_empty() => strings(list),
+            Some(_) => {
+                return Err(
+                    "`prepare` names a script, as a string or a list of the script and its \
+                     arguments."
+                        .into(),
+                )
+            }
+        };
         let dir = PathBuf::from(meta["workspace_root"].as_str().unwrap_or("."));
         let target_dir = meta["target_directory"]
             .as_str()
@@ -204,6 +300,8 @@ impl Project {
                 .map_or_else(|| name.clone(), String::from),
             bundle_id,
             icon: hearken["icon"].as_str().map(String::from),
+            ios,
+            prepare,
             package: name,
         })
     }
@@ -229,6 +327,8 @@ impl Project {
             app_name: package.into(),
             bundle_id: format!("io.hearken.{package}"),
             icon: None,
+            ios: Ios::default(),
+            prepare: Vec::new(),
         }
     }
 
@@ -282,6 +382,12 @@ impl Project {
     pub fn exe(&self) -> PathBuf {
         self.release_dir()
             .join(format!("{}{}", self.bin, std::env::consts::EXE_SUFFIX))
+    }
+
+    /// Runs the game's prepare step for `command` (`play` or `release`)
+    /// building for `target`; see `prepare`.
+    pub fn prepare(&self, command: &str, target: &str) -> Result<(), String> {
+        crate::prepare::run(&self.dir, &self.prepare, command, target)
     }
 
     /// Builds the game; `dev` keeps the agent server.
@@ -474,6 +580,21 @@ mod tests {
         let p = Project::from_metadata(&game(serde_json::json!({}), hearken), None).unwrap();
         assert!(p.update);
         assert_eq!(p.update_key.as_deref(), Some("ed25519:00"));
+    }
+
+    #[test]
+    fn reads_the_prepare_step() {
+        let none =
+            Project::from_metadata(&game(serde_json::json!({}), serde_json::json!({})), None);
+        assert!(none.unwrap().prepare.is_empty());
+        let one = serde_json::json!({ "prepare": "tools/prepare.py" });
+        let p = Project::from_metadata(&game(serde_json::json!({}), one), None).unwrap();
+        assert_eq!(p.prepare, vec!["tools/prepare.py"]);
+        let list = serde_json::json!({ "prepare": ["tools/prep.sh", "--quiet"] });
+        let p = Project::from_metadata(&game(serde_json::json!({}), list), None).unwrap();
+        assert_eq!(p.prepare, vec!["tools/prep.sh", "--quiet"]);
+        let bad = serde_json::json!({ "prepare": 3 });
+        assert!(Project::from_metadata(&game(serde_json::json!({}), bad), None).is_err());
     }
 
     #[test]
