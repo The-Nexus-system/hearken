@@ -786,11 +786,12 @@ impl<G: Game> Menu for SettingsScreen<G> {
                     }),
                     |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_notices(ctx, 1)),
                 )
-                .help(
+                .help(format!(
                     "Which online news reaches you in a game: all of it, only your games and \
-                     friends, or none. Play online lists everything either way. Enter, Left or \
-                     Right changes it.",
-                )
+                     friends, or none. {} lists everything either way. Enter, Left or Right \
+                     changes it.",
+                    crate::lobby::lobby_title::<G>()
+                ))
                 .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_notices(ctx, delta)),
             ));
             rows.push(SettingsRow::new(

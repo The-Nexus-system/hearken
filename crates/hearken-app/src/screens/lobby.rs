@@ -171,7 +171,7 @@ fn collect<G: Game>(ctx: &mut Ctx<G>, asking: &mut Asking) -> bool {
 fn connect_row<S: 'static, G: Game>(ctx: &Ctx<G>) -> MenuItem<S, G> {
     let site = site(ctx);
     let label = if ctx.online.offers_guests() {
-        "Play online: connect an account or play as a guest".to_string()
+        "Connect an account or play as a guest".to_string()
     } else {
         format!(
             "Connect {} {site} account to play online",
@@ -205,7 +205,7 @@ pub struct PlayOnlineScreen<G: Game> {
 impl<G: Game> PlayOnlineScreen<G> {
     pub fn new() -> Self {
         PlayOnlineScreen {
-            menu: MenuCore::new("Play online"),
+            menu: MenuCore::new(crate::lobby::lobby_title::<G>()),
             seen: 0,
             connected: false,
         }
@@ -1048,8 +1048,10 @@ impl<G: Game> Menu for NoticeScreen<G> {
         };
         vec![
             MenuItem::new("Go there", |s: &mut Self, ctx: &mut Ctx<G>| s.go(ctx)),
-            MenuItem::new("Later", |s: &mut Self, ctx: &mut Ctx<G>| s.later(ctx))
-                .help("Keeps it in Play online, under Notices."),
+            MenuItem::new("Later", |s: &mut Self, ctx: &mut Ctx<G>| s.later(ctx)).help(format!(
+                "Keeps it in {}, under Notices.",
+                crate::lobby::lobby_title::<G>()
+            )),
             MenuItem::new("No", |s: &mut Self, ctx: &mut Ctx<G>| s.no(ctx)).help(no_help),
         ]
     }
@@ -1068,7 +1070,10 @@ impl<G: Game> Menu for NoticeScreen<G> {
 
     fn help(&self, ctx: &Ctx<G>) -> String {
         self.current_help(ctx).unwrap_or_else(|| {
-            "Go there opens it. Later keeps it in Play online. No clears it.".into()
+            format!(
+                "Go there opens it. Later keeps it in {}. No clears it.",
+                crate::lobby::lobby_title::<G>()
+            )
         })
     }
 }
