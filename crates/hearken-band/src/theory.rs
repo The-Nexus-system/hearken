@@ -58,6 +58,21 @@ impl Scale {
         }
     }
 
+    /// How bright the scale sounds, from 0 the darkest (phrygian) to 6 the
+    /// brightest (lydian): what a turn toward tension or ease picks by.
+    pub fn brightness(self) -> u8 {
+        match self {
+            Scale::Phrygian => 0,
+            Scale::HarmonicMinor => 1,
+            Scale::Minor => 2,
+            Scale::MinorPentatonic | Scale::Blues => 3,
+            Scale::Dorian => 3,
+            Scale::Mixolydian => 4,
+            Scale::Major | Scale::Pentatonic => 5,
+            Scale::Lydian => 6,
+        }
+    }
+
     /// Whether the scale sounds minor: its third is flat.
     pub fn is_minor(self) -> bool {
         self.harmony()[2] == 3

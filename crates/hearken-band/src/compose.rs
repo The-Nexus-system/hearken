@@ -134,6 +134,21 @@ pub struct Song {
     pub parts: Vec<Chosen>,
     /// The comp's rhythm, beats in a bar.
     comp: Vec<(f32, f32)>,
+    /// Writing live: every section gets new chords and a new tune, instead
+    /// of A coming back as it was (see [`Song::live`]).
+    pub live: bool,
+    /// How many turns led to this song from the one first written.
+    pub turns: u32,
+}
+
+/// Where a game wants the music to go, for [`Song::turned`]: how dark and
+/// how driving. Both run from 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Turn {
+    /// 0 at ease, bright scales; 1 under threat, the darkest the style has.
+    pub tension: f32,
+    /// 0 sparse and slow; 1 busy and at the top of the style's tempo.
+    pub energy: f32,
 }
 
 impl Song {
@@ -186,6 +201,109 @@ impl Song {
             sevenths,
             parts,
             comp,
+            live: false,
+            turns: 0,
+        }
+    }
+
+    /// The song, writing live: each section brings new chords and a new
+    /// tune for as long as play lasts.
+    pub fn live(mut self) -> Song {
+        self.live = true;
+        self
+    }
+
+    /// The song turned toward `turn`, as a new song a game can hand the
+    /// band ([`crate::Band::turn`]): a new key a step away, the style's
+    /// scale that fits the tension, a tempo and a busyness from the energy,
+    /// new lead and harmony instruments, and new chords and tunes. Bass and
+    /// drums keep their sound, so it is still the same band. Live, like
+    /// the song it came from. `salt` makes each turn its own.
+    pub fn turned(&self, bank: &Bank, turn: Turn, salt: u64) -> Song {
+        let tension = turn.tension.clamp(0.0, 1.0);
+        let energy = turn.energy.clamp(0.0, 1.0);
+        let seed = crate::rng::hash(&format!("{}/{}/{salt}", self.seed, self.turns + 1));
+        let mut r = Rng::fork(seed, 1);
+        // The scale: the style's scales from bright to dark, and the one
+        // nearest the tension, now and then its neighbour.
+        let mut scales = self.style.scales.clone();
+        if scales.is_empty() {
+            scales.push(self.scale);
+        }
+        scales.sort_by_key(|s| std::cmp::Reverse(s.brightness()));
+        scales.dedup();
+        let at = ((scales.len() - 1) as f32 * tension).round() as usize;
+        let at = if scales.len() > 1 && r.chance(0.25) {
+            if at == 0 {
+                1
+            } else {
+                at - 1
+            }
+        } else {
+            at
+        };
+        let scale = scales[at.min(scales.len() - 1)];
+        // The key: a fourth or a fifth away most often, a step or a third
+        // now and then; a style with fixed keys keeps to them.
+        let key = if self.style.keys.is_empty() {
+            let moves: [u8; 6] = [5, 7, 2, 10, 3, 9];
+            let m = moves[r.weighted(&[3.0, 3.0, 1.5, 1.5, 1.0, 1.0])];
+            (self.key + m) % 12
+        } else {
+            *r.pick(&self.style.keys).unwrap_or(&self.key) % 12
+        };
+        let (lo, hi) = (
+            self.style.tempo.0,
+            self.style.tempo.1.max(self.style.tempo.0),
+        );
+        let bpm = (lo + (hi - lo) * energy + r.range(-3.0, 3.0))
+            .clamp(lo, hi)
+            .round();
+        let (blo, bhi) = (self.style.busy.0, self.style.busy.1.max(self.style.busy.0));
+        let busy = (blo + (bhi - blo) * energy).clamp(0.0, 1.0);
+        // New voices for the tune and the harmony; bass and drums stay.
+        let mut parts: Vec<Chosen> = Vec::new();
+        for (i, part) in self.style.parts.iter().enumerate() {
+            let kept = self.parts.iter().find(|c| c.part == i);
+            let stays = matches!(
+                part.play,
+                Play::Bass { .. } | Play::Drums { .. } | Play::Rush
+            );
+            match (kept, stays) {
+                (Some(c), true) => parts.push(c.clone()),
+                (None, true) => {}
+                (_, false) => {
+                    let mut pr = Rng::fork(seed, 100 + i as u64);
+                    if kept.is_none() && part.chance < 1.0 && !pr.chance(part.chance) {
+                        continue;
+                    }
+                    if let Some(chosen) = choose(part, i, bank, &parts, &mut pr) {
+                        parts.push(chosen);
+                    }
+                }
+            }
+        }
+        parts.sort_by_key(|c| c.part);
+        let comps: [&[(f32, f32)]; 4] = [
+            &[(0.5, 0.4), (1.5, 0.4), (2.5, 0.4), (3.5, 0.4)],
+            &[(0.0, 0.9), (1.5, 0.5), (3.0, 0.9)],
+            &[(0.0, 1.4), (1.5, 2.4)],
+            &[(1.0, 0.45), (3.0, 0.45)],
+        ];
+        let comp = comps[r.below(comps.len())].to_vec();
+        Song {
+            seed,
+            style: self.style.clone(),
+            key,
+            scale,
+            bpm,
+            swing: self.swing,
+            busy,
+            sevenths: r.range(0.0, 0.45),
+            parts,
+            comp,
+            live: self.live,
+            turns: self.turns + 1,
         }
     }
 
@@ -221,10 +339,15 @@ impl Song {
     /// form), written out.
     pub fn section(&self, index: usize) -> Section {
         let kind = FORM[index % FORM.len()];
-        let round = (index / FORM.len()) as u64;
         let phrase = self.style.phrase_bars.max(1) as usize;
-        // A's material is new every second round, B's every round.
-        let a_seed = round / 2;
+        // A's material is new every second round, B's every round; live,
+        // every section is new.
+        let (round, a_seed) = if self.live {
+            (index as u64, index as u64)
+        } else {
+            let round = (index / FORM.len()) as u64;
+            (round, round / 2)
+        };
         let (chords, tune_seed, bars) = match kind {
             SectionKind::Intro => (self.progression(10 + a_seed, phrase, false), None, phrase),
             SectionKind::A => {
@@ -949,6 +1072,59 @@ mod tests {
             differ >= 28,
             "only {differ} of 32 songs differ in key, tempo or scale"
         );
+    }
+
+    #[test]
+    fn a_turn_toward_tension_darkens_and_toward_energy_quickens() {
+        let song = Song::compose(&style(), &bank(), 11).live();
+        for salt in 0..20 {
+            let dark = song.turned(
+                &bank(),
+                Turn {
+                    tension: 1.0,
+                    energy: 1.0,
+                },
+                salt,
+            );
+            let bright = song.turned(
+                &bank(),
+                Turn {
+                    tension: 0.0,
+                    energy: 0.0,
+                },
+                salt,
+            );
+            assert!(
+                dark.scale.brightness() <= Scale::Dorian.brightness(),
+                "{:?}",
+                dark.scale
+            );
+            assert!(
+                bright.scale.brightness() >= Scale::Dorian.brightness(),
+                "{:?}",
+                bright.scale
+            );
+            assert!(dark.bpm > bright.bpm, "{} vs {}", dark.bpm, bright.bpm);
+            assert!(dark.live && dark.turns == 1);
+            // Bass and drums keep their sound.
+            for c in &song.parts {
+                if matches!(song.part(c).play, Play::Bass { .. } | Play::Drums { .. }) {
+                    assert!(dark.parts.contains(c));
+                }
+            }
+            assert_ne!(dark.seed, song.seed);
+            assert_ne!(dark.section(1).tune, song.section(1).tune);
+        }
+    }
+
+    #[test]
+    fn a_live_song_writes_every_section_anew() {
+        let fixed = Song::compose(&style(), &bank(), 4);
+        let live = fixed.clone().live();
+        // Written, A comes back in the next round as it was; live, it is new.
+        assert_eq!(fixed.section(1).tune, fixed.section(6).tune);
+        assert_ne!(live.section(1).tune, live.section(6).tune);
+        assert_ne!(live.section(1).chords, live.section(6).chords);
     }
 
     #[test]

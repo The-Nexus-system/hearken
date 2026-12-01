@@ -16,7 +16,7 @@
 
 use hearken_audio::{Audio, Bus, Sound, Start};
 
-use crate::compose::{Event, Section, Song, BEATS};
+use crate::compose::{Event, Section, SectionKind, Song, BEATS, FORM};
 use crate::style::{Play, Role};
 use crate::Bank;
 
@@ -130,6 +130,8 @@ struct Live {
     role: Role,
     /// The level it was last set to.
     level: f32,
+    /// Its part's volume, from the song it was started in.
+    part_volume: f32,
     /// How it was started, so a note moved after a pause can start again.
     key: String,
     pitch: f32,
@@ -157,6 +159,8 @@ pub struct Band {
     /// The game's own speed on top of the song's tempo (a course that
     /// quickens sector by sector).
     speed: f32,
+    /// A song waiting to take over at the next bar line ([`Band::turn`]).
+    turning: Option<Song>,
 }
 
 fn role_index(role: Role) -> usize {
@@ -184,6 +188,7 @@ impl Band {
             last_clock: None,
             move_on: false,
             speed: 1.0,
+            turning: None,
         }
     }
 
@@ -275,6 +280,67 @@ impl Band {
         }
     }
 
+    /// Turns to `song` at the next bar line, for a change of mood play
+    /// makes: a drum fill closes the bar playing now, and the new song
+    /// comes in at the top of a tune section, crash and all. Write it with
+    /// [`Song::turned`]. A turn asked for before the last one landed
+    /// replaces it.
+    ///
+    /// [`Song::turned`]: crate::Song::turned
+    pub fn turn(&mut self, audio: &Audio, song: Song) {
+        if !matches!(self.state, BandState::CountingIn | BandState::Playing) {
+            // Not playing: the next start plays the new song.
+            self.song = song;
+            return;
+        }
+        log::info!(target: TARGET, "{}: turning to {}", self.song.style.name, song.describe());
+        if self.turning.is_none() {
+            self.queue_fill(audio.clock_s());
+        }
+        self.turning = Some(song);
+    }
+
+    /// Whether a turn is waiting for the next bar line.
+    pub fn is_turning(&self) -> bool {
+        self.turning.is_some()
+    }
+
+    /// A snare run over the last beat of the bar queued now, from the
+    /// song's drums if it has any; hits already past are left out.
+    fn queue_fill(&mut self, now: f64) {
+        let Some((part, kit)) = self.song.parts.iter().enumerate().find_map(|(i, c)| {
+            matches!(self.song.part(c).play, Play::Drums { .. } | Play::Rush)
+                .then(|| self.bank.kit(&c.instrument).map(|k| (i, k.clone())))
+                .flatten()
+        }) else {
+            return;
+        };
+        let Some(hit) = kit.hit("snare") else {
+            return;
+        };
+        let key = self.bank.hit_key(hit);
+        let spb = self.bar_len / f64::from(BEATS);
+        let role = self.song.part(&self.song.parts[part]).role;
+        for (beat, vel) in [(3.0, 0.55), (3.25, 0.62), (3.5, 0.72), (3.75, 0.85)] {
+            let at = self.bar_start + beat * spb;
+            if at < now + 0.02 {
+                continue;
+            }
+            self.queue.push(Queued {
+                at,
+                part,
+                key: key.clone(),
+                pitch: 1.0,
+                vel,
+                end: f64::INFINITY,
+                held: false,
+                release_ms: 0,
+                role,
+            });
+        }
+        self.queue.sort_by(|a, b| a.at.total_cmp(&b.at));
+    }
+
     /// Jumps every layer straight to its level for `feel`, for a change
     /// play makes all at once.
     pub fn jump(&mut self, audio: &mut Audio, feel: Feel) {
@@ -284,11 +350,13 @@ impl Band {
         }
         for i in 0..self.live.len() {
             let level = self.levels[role_index(self.live[i].role)];
-            let part_volume = self.part_volume(self.live[i].part);
             let live = &mut self.live[i];
             if live.held {
                 live.level = level;
-                audio.set_volume(live.sound, (live.vel * part_volume * level).clamp(0.0, 1.0));
+                audio.set_volume(
+                    live.sound,
+                    (live.vel * live.part_volume * level).clamp(0.0, 1.0),
+                );
             }
         }
     }
@@ -323,11 +391,10 @@ impl Band {
         // Held notes follow their layer.
         for i in 0..self.live.len() {
             let level = self.levels[role_index(self.live[i].role)];
-            let part_volume = self.part_volume(self.live[i].part);
             let live = &mut self.live[i];
             if live.held && (level - live.level).abs() > 0.02 {
                 live.level = level;
-                let volume = (live.vel * part_volume * level).clamp(0.0, 1.0);
+                let volume = (live.vel * live.part_volume * level).clamp(0.0, 1.0);
                 audio.set_volume_over(live.sound, volume, 120);
             }
         }
@@ -353,6 +420,9 @@ impl Band {
         }
         self.queue.clear();
         self.move_on = false;
+        if let Some(song) = self.turning.take() {
+            self.song = song;
+        }
     }
 
     fn part_volume(&self, part: usize) -> f32 {
@@ -449,7 +519,19 @@ impl Band {
         self.bar_start += self.bar_len;
         self.bar += 1;
         self.bars_played += 1;
-        if self.bar >= self.section.bars() || (self.move_on && self.bar > 0) {
+        if let Some(song) = self.turning.take() {
+            // The turn lands: the new song from the top of a tune section
+            // (the next A in its form), numbered on from here.
+            self.move_on = false;
+            self.song = song;
+            let mut next = self.section.index + 1;
+            while FORM[next % FORM.len()] != SectionKind::A {
+                next += 1;
+            }
+            self.section = self.song.section(next);
+            self.bar = 0;
+            log::debug!(target: TARGET, "{}: turned, section {next}", self.song.style.name);
+        } else if self.bar >= self.section.bars() || (self.move_on && self.bar > 0) {
             self.move_on = false;
             let next = self.section.index + 1;
             self.section = self.song.section(next);
@@ -508,6 +590,7 @@ impl Band {
             vel: q.vel,
             role: q.role,
             level,
+            part_volume: volume,
             key: q.key,
             pitch: q.pitch,
         });
@@ -641,5 +724,41 @@ mod tests {
             before,
             band.bar_start
         );
+    }
+
+    #[test]
+    fn a_turn_lands_on_the_next_bar_line_after_a_fill() {
+        let song = Song::compose(&style(), &bank(), 9).live();
+        let turned = song.turned(
+            &bank(),
+            crate::Turn {
+                tension: 1.0,
+                energy: 1.0,
+            },
+            1,
+        );
+        let mut a = audio();
+        let mut band = Band::new(song.clone(), bank());
+        band.start(&mut a, Feel::new(1.0));
+        let step = 1.0 / 60.0;
+        for _ in 0..30 {
+            a.advance_take(step);
+            band.follow(&mut a, Feel::new(1.0), step);
+        }
+        let bars = band.bars_played();
+        band.turn(&a, turned.clone());
+        assert!(band.is_turning());
+        assert_eq!(band.song().seed, song.seed, "not until the bar line");
+        let bar_s = 240.0 / f64::from(song.bpm);
+        let mut t = 0.0;
+        while t < bar_s * 2.5 {
+            a.advance_take(step);
+            band.follow(&mut a, Feel::new(1.0), step);
+            t += step;
+        }
+        assert!(!band.is_turning());
+        assert_eq!(band.song().seed, turned.seed);
+        assert_eq!(band.section().kind, SectionKind::A);
+        assert!(band.bars_played() > bars);
     }
 }
