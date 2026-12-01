@@ -236,7 +236,7 @@ impl PadKeys {
     pub fn listed(&self, screen: &[PadKey]) -> Vec<PadChord> {
         let mut out = Vec::new();
         for modified in [false, true] {
-            for button in crate::bindings::names::pad_buttons() {
+            for button in list_order() {
                 let chord = PadChord { button, modified };
                 if self.choice(chord).is_some() || Self::default_key(chord, screen).is_some() {
                     out.push(chord);
@@ -253,4 +253,34 @@ impl PadKeys {
             .into_iter()
             .find(|chord| self.key(*chord, screen) == Some(key))
     }
+}
+
+/// Every pad input in the order the Controller keys list shows it: each
+/// stick's directions then its click, the triggers, the bumpers, the face
+/// buttons, then the rest.
+fn list_order() -> Vec<ControllerButton> {
+    use ControllerButton as B;
+    let first = [
+        B::LeftStickUp,
+        B::LeftStickRight,
+        B::LeftStickDown,
+        B::LeftStickLeft,
+        B::LeftStick,
+        B::RightStickUp,
+        B::RightStickRight,
+        B::RightStickDown,
+        B::RightStickLeft,
+        B::RightStick,
+        B::LeftTrigger,
+        B::RightTrigger,
+        B::LeftShoulder,
+        B::RightShoulder,
+        B::A,
+        B::B,
+        B::X,
+        B::Y,
+    ];
+    let mut out = first.to_vec();
+    out.extend(crate::bindings::names::pad_buttons().filter(|b| !first.contains(b)));
+    out
 }

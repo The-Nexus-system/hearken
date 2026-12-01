@@ -48,6 +48,11 @@ fn input_name(chord: PadChord) -> String {
     sentence_start(&spoken)
 }
 
+/// The line for a row a game action has: "X button is used for Duck."
+fn used_for(chord: PadChord, action: &str) -> String {
+    format!("{} is used for {}.", input_name(chord), action)
+}
+
 /// What the input does now: its key, the action bound to it, or nothing.
 fn input_value<G: Game>(ctx: &Ctx<G>, chord: PadChord) -> String {
     if let Some(action) = ctx.bindings.pad_action_for(chord.button, chord.modified) {
@@ -91,6 +96,16 @@ impl<G: Game> PadKeysScreen<G> {
         ctx.say(prompt);
     }
 
+    /// Enter on a row: wait for a key, unless a game action has the input.
+    fn choose_key(&mut self, ctx: &mut Ctx<G>, chord: PadChord) {
+        if let Some(action) = ctx.bindings.pad_action_for(chord.button, chord.modified) {
+            ctx.play_ui(UiSound::Error);
+            ctx.say(used_for(chord, action.label()));
+            return;
+        }
+        self.begin(ctx, Capture::Key(chord));
+    }
+
     /// Left or Right on a row: the next key in the list, "nothing" first.
     fn step_key(&mut self, ctx: &mut Ctx<G>, chord: PadChord, delta: i32) {
         if ctx
@@ -98,7 +113,8 @@ impl<G: Game> PadKeysScreen<G> {
             .pad_action_for(chord.button, chord.modified)
             .is_some()
         {
-            return;
+            ctx.play_ui(UiSound::Error);
+            return; // the row then says what the input is used for
         }
         let screen = ctx.stack_pad_keys();
         let now = ctx.pad_keys.key(chord, screen);
@@ -233,7 +249,7 @@ impl<G: Game> Menu for PadKeysScreen<G> {
                     Label::dynamic(move |_s: &Self, ctx: &Ctx<G>| {
                         format!("{}: {}", input_name(chord), input_value(ctx, chord))
                     }),
-                    move |s: &mut Self, ctx: &mut Ctx<G>| s.begin(ctx, Capture::Key(chord)),
+                    move |s: &mut Self, ctx: &mut Ctx<G>| s.choose_key(ctx, chord),
                 )
                 .help(
                     "Left and Right choose the key this presses. Enter, then press a key on the \
@@ -243,7 +259,10 @@ impl<G: Game> Menu for PadKeysScreen<G> {
                     s.step_key(ctx, chord, delta)
                 })
                 .adjusted_text(Label::dynamic(move |_s: &Self, ctx: &Ctx<G>| {
-                    input_value(ctx, chord)
+                    match ctx.bindings.pad_action_for(chord.button, chord.modified) {
+                        Some(action) => used_for(chord, action.label()),
+                        None => input_value(ctx, chord),
+                    }
                 }))
             })
             .collect();

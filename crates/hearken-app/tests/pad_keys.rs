@@ -300,3 +300,35 @@ fn a_prompt_names_the_pad_input_for_a_key_on_the_controller() {
     h.send(InputEvent::button(B::Y));
     assert_eq!(h.app.ctx.key_name(Key::J), "the right trigger");
 }
+
+#[test]
+fn the_controller_keys_list_goes_stick_by_stick_and_a_row_with_an_action_takes_no_key() {
+    let mut h = play();
+    h.app.ctx.push(PadKeysScreen::<TestGame>::new());
+    h.frame(0.0);
+    let rows: Vec<PadChord> = h.app.ctx.pad_keys.listed(PLAY_KEYS);
+    assert_eq!(
+        rows,
+        [
+            PadChord::plain(B::LeftStickUp),
+            PadChord::plain(B::LeftStickRight),
+            PadChord::plain(B::LeftStickDown),
+            PadChord::plain(B::LeftStickLeft),
+            PadChord::plain(B::RightTrigger),
+            PadChord::plain(B::X),
+            PadChord::modified(B::LeftTrigger),
+        ]
+    );
+    h.press(Key::Home);
+    for _ in 0..5 {
+        h.press(Key::Down);
+    }
+    h.clear();
+    h.press(Key::Return);
+    assert_eq!(h.spoken(), ["X button is used for Duck."]);
+    h.clear();
+    h.press(Key::K);
+    h.press(Key::Right);
+    assert_eq!(h.spoken(), ["X button is used for Duck."]);
+    assert!(h.app.ctx.settings.controller.keys.is_empty());
+}
