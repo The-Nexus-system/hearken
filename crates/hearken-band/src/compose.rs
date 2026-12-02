@@ -139,6 +139,11 @@ pub struct Song {
     pub live: bool,
     /// How many turns led to this song from the one first written.
     pub turns: u32,
+    /// Where a live song's hook comes from: the first song's seed, kept
+    /// through every turn, so the tune you follow moves to each new key.
+    pub hook: u64,
+    /// The first song's busyness, so the hook keeps its rhythm too.
+    pub hook_busy: f32,
 }
 
 /// Where a game wants the music to go, for [`Song::turned`]: how dark and
@@ -203,6 +208,8 @@ impl Song {
             comp,
             live: false,
             turns: 0,
+            hook: seed,
+            hook_busy: busy,
         }
     }
 
@@ -304,6 +311,8 @@ impl Song {
             comp,
             live: self.live,
             turns: self.turns + 1,
+            hook: self.hook,
+            hook_busy: self.hook_busy,
         }
     }
 
@@ -427,16 +436,15 @@ impl Song {
         }
         // Live, every A section is new, so the song's hook (the idea's
         // rhythm and shape, and its answer) comes from the song itself and
-        // keeps coming back over new chords: a tune you can follow.
-        let mut hook = Rng::fork(self.seed, 7_919);
-        let h = if self.live && matches!(kind, SectionKind::A | SectionKind::AReturn) {
-            &mut hook
-        } else {
-            &mut r
-        };
-        let idea = rhythm(self.busy, h);
+        // keeps coming back over new chords, and through every turn: a tune
+        // you can follow.
+        let mut hook = Rng::fork(self.hook, 7_919);
+        let hooked = self.live && matches!(kind, SectionKind::A | SectionKind::AReturn);
+        let busy = if hooked { self.hook_busy } else { self.busy };
+        let h = if hooked { &mut hook } else { &mut r };
+        let idea = rhythm(busy, h);
         let idea_steps: Vec<i32> = idea.iter().map(|_| step(h)).collect();
-        let answer = rhythm(self.busy, h);
+        let answer = rhythm(busy, h);
         let answer_steps: Vec<i32> = answer.iter().map(|_| step(h)).collect();
         let phrase = self.style.phrase_bars.max(1) as usize;
         let mut at = ladder.len() / 2;
@@ -1148,7 +1156,7 @@ mod tests {
                 |i: usize| -> Vec<f32> { live.section(i).tune[0].iter().map(|n| n.beat).collect() };
             // Each A opens on the song's own idea, though its chords are new.
             assert_eq!(rhythm(1), rhythm(6), "seed {seed}");
-            // A turned song has a hook of its own.
+            // A turned song keeps the hook in its new key.
             let turned = live.turned(
                 &bank(),
                 Turn {
@@ -1157,7 +1165,9 @@ mod tests {
                 },
                 1,
             );
-            let _ = turned.section(1);
+            let turned_rhythm: Vec<f32> =
+                turned.section(1).tune[0].iter().map(|n| n.beat).collect();
+            assert_eq!(rhythm(1), turned_rhythm, "seed {seed}");
         }
     }
 
