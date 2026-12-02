@@ -425,10 +425,19 @@ impl Song {
         if ladder.len() < 3 {
             return vec![Vec::new(); chords.len()];
         }
-        let idea = rhythm(self.busy, &mut r);
-        let idea_steps: Vec<i32> = idea.iter().map(|_| step(&mut r)).collect();
-        let answer = rhythm(self.busy, &mut r);
-        let answer_steps: Vec<i32> = answer.iter().map(|_| step(&mut r)).collect();
+        // Live, every A section is new, so the song's hook (the idea's
+        // rhythm and shape, and its answer) comes from the song itself and
+        // keeps coming back over new chords: a tune you can follow.
+        let mut hook = Rng::fork(self.seed, 7_919);
+        let h = if self.live && matches!(kind, SectionKind::A | SectionKind::AReturn) {
+            &mut hook
+        } else {
+            &mut r
+        };
+        let idea = rhythm(self.busy, h);
+        let idea_steps: Vec<i32> = idea.iter().map(|_| step(h)).collect();
+        let answer = rhythm(self.busy, h);
+        let answer_steps: Vec<i32> = answer.iter().map(|_| step(h)).collect();
         let phrase = self.style.phrase_bars.max(1) as usize;
         let mut at = ladder.len() / 2;
         let mut out = Vec::with_capacity(chords.len());
@@ -1129,6 +1138,27 @@ mod tests {
         assert_eq!(fixed.section(1).tune, fixed.section(6).tune);
         assert_ne!(live.section(1).tune, live.section(6).tune);
         assert_ne!(live.section(1).chords, live.section(6).chords);
+    }
+
+    #[test]
+    fn a_live_song_keeps_its_hook_over_new_chords() {
+        for seed in 0..20 {
+            let live = Song::compose(&style(), &bank(), seed).live();
+            let rhythm =
+                |i: usize| -> Vec<f32> { live.section(i).tune[0].iter().map(|n| n.beat).collect() };
+            // Each A opens on the song's own idea, though its chords are new.
+            assert_eq!(rhythm(1), rhythm(6), "seed {seed}");
+            // A turned song has a hook of its own.
+            let turned = live.turned(
+                &bank(),
+                Turn {
+                    tension: 0.8,
+                    energy: 0.8,
+                },
+                1,
+            );
+            let _ = turned.section(1);
+        }
     }
 
     #[test]

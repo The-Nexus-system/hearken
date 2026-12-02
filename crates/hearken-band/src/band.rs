@@ -74,7 +74,8 @@ pub fn layer_level(role: Role, feel: Feel) -> f32 {
     match role {
         Role::Base => 1.0,
         Role::Pulse => between(0.1, 0.35),
-        Role::Melody => between(0.35, 0.6),
+        // The tune is there from the start, full once play warms up.
+        Role::Melody => between(0.0, 0.25),
         Role::Lift => between(0.65, 0.95),
         Role::Hurry => f32::from(u8::from(feel.hurry)),
         Role::Danger => f32::from(u8::from(feel.danger)),
