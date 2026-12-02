@@ -36,6 +36,14 @@ pub const STICK_DEADZONE: f64 = 0.10;
 pub const TRIGGER_DEADZONE: f64 = 0.04;
 pub const AXIS_MAX: f64 = 32767.0;
 
+/// A stick direction or a trigger counts as a button pressed once it passes
+/// the press point and released once it falls back under the release
+/// point, so a stick resting near the edge never flickers.
+pub const STICK_PRESS: f64 = 0.60;
+pub const STICK_RELEASE: f64 = 0.35;
+pub const TRIGGER_PRESS: f64 = 0.50;
+pub const TRIGGER_RELEASE: f64 = 0.25;
+
 /// Held D-pad left or right auto-repeats, for adjusting a setting.
 pub const REPEAT_DELAY_S: f64 = 0.30; // wait before the first repeat
 pub const REPEAT_FAST_S: f64 = 0.03; // fastest repeat once fully accelerated
@@ -77,11 +85,15 @@ impl RepeatTimer {
         self.button
     }
 
-    /// A D-pad left/right press starts the clock; other buttons are ignored.
+    /// A D-pad (or left stick) left/right press starts the clock; other
+    /// buttons are ignored.
     pub fn press(&mut self, button: ControllerButton) {
         if matches!(
             button,
-            ControllerButton::DPadLeft | ControllerButton::DPadRight
+            ControllerButton::DPadLeft
+                | ControllerButton::DPadRight
+                | ControllerButton::LeftStickLeft
+                | ControllerButton::LeftStickRight
         ) {
             self.button = Some(button);
             self.countdown = REPEAT_DELAY_S;
@@ -219,6 +231,11 @@ pub struct ControllerManager {
     /// Each axis past its deadzone: -1.0 to 1.0, triggers 0.0 to 1.0.
     axes: HashMap<ControllerAxis, f64>,
     repeat: RepeatTimer,
+    /// The stick directions and triggers pressed as buttons now.
+    sticks_down: HashSet<ControllerButton>,
+    /// Presses and releases made from the sticks and triggers, waiting for
+    /// the app to take them with [`ControllerManager::take_stick_events`].
+    stick_events: Vec<InputEvent>,
     /// The player's rumble setting; rumble runs only while this and
     /// `enabled` are both on.
     rumble_on: bool,
@@ -244,6 +261,8 @@ impl ControllerManager {
             modifier: false,
             axes: HashMap::new(),
             repeat: RepeatTimer::default(),
+            sticks_down: HashSet::new(),
+            stick_events: Vec::new(),
             rumble_on: true,
             rumble: Rumble::new(enabled),
             subsystem: None,
@@ -461,6 +480,8 @@ impl ControllerManager {
         self.repeat.clear();
         self.buttons_down.clear();
         self.axes.clear();
+        self.sticks_down.clear();
+        self.stick_events.clear();
     }
 
     // -- reads ------------------------------------------------------------------
@@ -689,6 +710,87 @@ impl ControllerManager {
             self.last_used = InputDevice::Controller;
         }
         self.axes.insert(axis, value);
+        self.stick_buttons(axis);
+    }
+
+    /// Turn the stick or trigger `axis` belongs to into button presses and
+    /// releases: each stick's four directions and each trigger are inputs
+    /// of their own. A direction presses only while it is the stronger of
+    /// its stick's two axes, so a stick pushed a little off straight never
+    /// presses two directions at once.
+    fn stick_buttons(&mut self, axis: ControllerAxis) {
+        use ControllerAxis as Ax;
+        use ControllerButton as B;
+        let mut want = Vec::new();
+        match axis {
+            Ax::TriggerLeft => want.push((B::LeftTrigger, self.axis_value(Ax::TriggerLeft), 0.0)),
+            Ax::TriggerRight => {
+                want.push((B::RightTrigger, self.axis_value(Ax::TriggerRight), 0.0))
+            }
+            Ax::LeftX | Ax::LeftY | Ax::RightX | Ax::RightY => {
+                let left = matches!(axis, Ax::LeftX | Ax::LeftY);
+                let (x, y) = if left {
+                    (self.axis_value(Ax::LeftX), self.axis_value(Ax::LeftY))
+                } else {
+                    (self.axis_value(Ax::RightX), self.axis_value(Ax::RightY))
+                };
+                let [up, down, l, r] = if left {
+                    [
+                        B::LeftStickUp,
+                        B::LeftStickDown,
+                        B::LeftStickLeft,
+                        B::LeftStickRight,
+                    ]
+                } else {
+                    [
+                        B::RightStickUp,
+                        B::RightStickDown,
+                        B::RightStickLeft,
+                        B::RightStickRight,
+                    ]
+                };
+                // SDL's Y axis grows downward.
+                want.push((up, -y, x.abs()));
+                want.push((down, y, x.abs()));
+                want.push((l, -x, y.abs()));
+                want.push((r, x, y.abs()));
+            }
+        }
+        let instance_id = self.instance_id().unwrap_or(0);
+        for (button, push, across) in want {
+            let trigger = matches!(button, B::LeftTrigger | B::RightTrigger);
+            let (press, release) = if trigger {
+                (TRIGGER_PRESS, TRIGGER_RELEASE)
+            } else {
+                (STICK_PRESS, STICK_RELEASE)
+            };
+            let down = self.sticks_down.contains(&button);
+            if down && push < release {
+                self.sticks_down.remove(&button);
+                self.stick_events.push(InputEvent::ControllerButtonUp {
+                    button,
+                    instance_id,
+                });
+            } else if !down && push >= press && push > across {
+                self.sticks_down.insert(button);
+                self.stick_events.push(InputEvent::ControllerButtonDown {
+                    button,
+                    instance_id,
+                    repeat: false,
+                });
+            }
+        }
+    }
+
+    fn axis_value(&self, axis: ControllerAxis) -> f64 {
+        self.axes.get(&axis).copied().unwrap_or(0.0)
+    }
+
+    /// The presses and releases the sticks and triggers made since the last
+    /// call, for the app to hand back to [`Self::process_event`] like any
+    /// button's.
+    pub fn take_stick_events(&mut self) -> Vec<InputEvent> {
+        std::mem::take(&mut self.stick_events)
     }
 
     /// Drives the rumble for the frame, and returns the frame's repeats of

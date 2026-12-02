@@ -69,7 +69,6 @@ fn toggle_haptics<G: Game>(ctx: &mut Ctx<G>) {
     // of Settings first.
     ctx.save_settings();
 }
-
 fn toggle_discord<G: Game>(ctx: &mut Ctx<G>) {
     let on = !ctx.settings.discord.enabled;
     ctx.set_discord_status(on);
@@ -223,8 +222,9 @@ fn builtin_category(id: &str) -> Option<&'static str> {
         "duck" => SOUND,
         _ if id.starts_with("volume.") => SOUND,
         "display" | "display_text" | "display_motion" | "display_contrast" => DISPLAY,
-        "keyboard" | "controller_buttons" | "controller" | "rumble" | "haptics" => CONTROLS,
-        "discord" | "online" | "chat" => ONLINE,
+        "keyboard" | "controller_buttons" | "controller_keys" | "controller" | "rumble"
+        | "haptics" => CONTROLS,
+        "discord" | "online" | "chat" | "online_notices" | "show_me" | "mutes" => ONLINE,
         "updates" | "update_channel" | "update_at_start" => UPDATES,
         _ => return None,
     })
@@ -650,6 +650,13 @@ impl<G: Game> Menu for SettingsScreen<G> {
             ));
         }
         rows.push(SettingsRow::new(
+            "controller_keys",
+            MenuItem::new("Controller keys", |_s: &mut Self, ctx: &mut Ctx<G>| {
+                ctx.push(crate::screens::PadKeysScreen::<G>::new())
+            })
+            .help("Put keyboard keys on free controller buttons, sticks and triggers."),
+        ));
+        rows.push(SettingsRow::new(
             "controller",
             MenuItem::new(
                 Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
@@ -747,7 +754,7 @@ impl<G: Game> Menu for SettingsScreen<G> {
         }
 
         #[cfg(feature = "online")]
-        if ctx.rooms.is_offered() && G::chat().is_some() {
+        if ctx.rooms.is_offered() && G::lobby_open(ctx) && G::chat().is_some() {
             fn step_chat<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
                 ctx.settings.online.chat = ctx.settings.online.chat.stepped(delta);
                 ctx.save_settings();
@@ -761,11 +768,70 @@ impl<G: Game> Menu for SettingsScreen<G> {
                     |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_chat(ctx, 1)),
                 )
                 .help(
-                    "How other players' lines reach you in a game: spoken as they come, a sound for \
-                     each, or nothing. Reading the chat back works either way. Enter, Left or Right \
-                     changes it.",
+                    "How other players' lines reach you in a game: every line as it comes, a sound \
+                     for each, or nothing. Reading the chat back works either way. Enter, Left or \
+                     Right changes it.",
                 )
                 .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_chat(ctx, delta)),
+            ));
+        }
+
+        #[cfg(feature = "online")]
+        if ctx.rooms.is_offered() && G::lobby_open(ctx) && G::lobby().is_some() {
+            fn step_notices<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
+                ctx.settings.online.notices = ctx.settings.online.notices.stepped(delta);
+                ctx.save_settings();
+            }
+            fn step_show<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
+                ctx.settings.online.show = ctx.settings.online.show.stepped(delta);
+                ctx.save_settings();
+            }
+            rows.push(SettingsRow::new(
+                "online_notices",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        format!("Online notices: {}", ctx.settings.online.notices.spoken())
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_notices(ctx, 1)),
+                )
+                .help(format!(
+                    "Which online news reaches you in a game: all of it, only your games and \
+                     friends, or none. {} lists everything either way. Enter, Left or Right \
+                     changes it.",
+                    crate::lobby::lobby_title::<G>()
+                ))
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_notices(ctx, delta)),
+            ));
+            rows.push(SettingsRow::new(
+                "show_me",
+                MenuItem::new(
+                    Label::dynamic(|_s: &Self, ctx: &Ctx<G>| {
+                        format!("Show me as here: {}", ctx.settings.online.show.spoken())
+                    }),
+                    |s: &mut Self, ctx: &mut Ctx<G>| toggle_row(s, ctx, |ctx| step_show(ctx, 1)),
+                )
+                .help(
+                    "Who sees you in Who's here: everyone, only the players you added as friends, \
+                     or nobody. Invites still reach you. Enter, Left or Right changes it.",
+                )
+                .adjustable(|_s: &mut Self, ctx: &mut Ctx<G>, delta| step_show(ctx, delta)),
+            ));
+        }
+
+        #[cfg(feature = "online")]
+        if ctx.rooms.is_offered()
+            && G::lobby_open(ctx)
+            && (G::chat().is_some() || G::lobby().is_some())
+        {
+            rows.push(SettingsRow::new(
+                "mutes",
+                MenuItem::new(
+                    "Blocked and muted players",
+                    |_s: &mut Self, ctx: &mut Ctx<G>| {
+                        ctx.push(crate::screens::MutesScreen::<G>::new())
+                    },
+                )
+                .help("The players you blocked or muted. Choose one to unblock or unmute them."),
             ));
         }
 

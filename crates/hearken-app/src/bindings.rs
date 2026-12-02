@@ -21,7 +21,7 @@ use crate::held_keys::HeldKeys;
 use crate::input::{ControllerButton, Key, Mods};
 use crate::touch::Gesture;
 
-mod names;
+pub(crate) mod names;
 
 pub use names::{key_saved_name, key_spoken_name, pad_button_short_name, parse_key_name};
 

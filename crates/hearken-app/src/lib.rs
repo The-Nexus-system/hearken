@@ -17,10 +17,13 @@ pub mod game;
 pub mod held_keys;
 pub mod input;
 pub mod language;
+#[cfg(feature = "online")]
+pub mod lobby;
 pub mod logging;
 pub mod menu;
 #[cfg(feature = "online")]
 pub mod online;
+pub mod pad_keys;
 pub mod paths;
 pub mod phase;
 pub mod platform;
@@ -85,7 +88,10 @@ pub use hearken_update as update;
 pub use held_keys::HeldKeys;
 pub use input::{controller_key_map, ControllerAxis, ControllerButton, InputEvent, Key, Mods};
 #[cfg(feature = "online")]
+pub use lobby::{LobbyConfig, NoticeLevel, NoticeState};
+#[cfg(feature = "online")]
 pub use online::{Connect, Online, OnlineConfig, OnlineError, Plan, Ticket};
+pub use pad_keys::{PadKey, PadKeys};
 pub use paths::Paths;
 pub use phase::{Phase, Phases};
 #[cfg(feature = "report")]

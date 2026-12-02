@@ -112,6 +112,34 @@ pub trait Game: Sized + 'static {
         Some(crate::chat::ChatConfig::default())
     }
 
+    /// Chat for the screen named `top`: by default [`Game::chat`] for
+    /// every screen. A collection whose games use different keys moves
+    /// them here for the screens of one game.
+    #[cfg(feature = "online")]
+    fn chat_for(_ctx: &crate::ctx::Ctx<Self>, _top: &str) -> Option<crate::chat::ChatConfig> {
+        Self::chat()
+    }
+
+    /// The lobby across the whole game: a pulse that shows the player as
+    /// here, notices of invites, moves and friends wherever they are, the
+    /// notice key, and the Play online screens (`screens::lobby`). `None`
+    /// (the default) keeps all of it off. See [`crate::lobby`].
+    #[cfg(feature = "online")]
+    fn lobby() -> Option<crate::lobby::LobbyConfig<Self>> {
+        None
+    }
+
+    /// Whether this player has the lobby and chat now. A game that opens
+    /// them to some accounts only (testers, say) answers per player; the
+    /// answer may change while the game runs. When it is no, the pulse
+    /// stops, the notice key is the game's, and the Settings rows for
+    /// chat, notices, showing as here and blocked players are left out.
+    /// The game's own [`Game::chat_for`] should answer `None` then too.
+    #[cfg(feature = "online")]
+    fn lobby_open(_ctx: &crate::ctx::Ctx<Self>) -> bool {
+        true
+    }
+
     /// Where the game's updates are published, for a released copy to
     /// update itself: GitHub releases, a manifest URL on any HTTPS host, or
     /// a source of the game's own. `None` (the default) offers no updates.

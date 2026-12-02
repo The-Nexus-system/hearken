@@ -1,9 +1,11 @@
 //! The screen stack and the frame loop that drives it.
 
+use crate::bindings::PadChord;
 use crate::controller::CONTROLLER_DISCONNECTED;
 use crate::ctx::Ctx;
 use crate::game::Game;
 use crate::input::{InputEvent, Key, Mods};
+use crate::pad_keys::{pad_input_reason, typed_char};
 use crate::shell::Shell;
 use crate::state::{Reveal, StackOp, State};
 use crate::touch::{menu_key, system_key, Gesture, Haptic, TouchMode};
@@ -44,13 +46,24 @@ impl<G: Game> App<G> {
         // What the voices last said of themselves, before any screen asks
         // whether speech is playing.
         self.ctx.observe_voices();
+        self.refresh_pad_keys();
         for event in events {
             if self.admit(&event) {
+                let event = self.stand_in(event);
                 self.dispatch(&event);
+            }
+            // A stick or trigger that crossed its threshold presses or
+            // releases a button of its own.
+            for event in self.ctx.controller.take_stick_events() {
+                if self.admit(&event) {
+                    let event = self.stand_in(event);
+                    self.dispatch(&event);
+                }
             }
         }
         // A held D-pad left or right repeats, for adjusting a setting.
         for event in self.ctx.controller.tick(dt) {
+            let event = self.stand_in(event);
             self.dispatch(&event);
         }
         self.ctx.note_rumble();
@@ -71,7 +84,13 @@ impl<G: Game> App<G> {
         }
         self.ctx.update_commentary(dt);
         #[cfg(feature = "online")]
-        self.ctx.update_online();
+        {
+            let top = self.states.last().map_or("none", |s| s.name());
+            self.ctx.update_quiet(top);
+            self.ctx.update_online();
+            self.ctx.update_lobby(top);
+            self.ctx.flush_chat();
+        }
         #[cfg(feature = "update")]
         self.ctx
             .update_updates(self.states.last().is_some_and(|s| s.allows_update_prompt()));
@@ -89,6 +108,87 @@ impl<G: Game> App<G> {
         self.ctx.frame += 1;
         self.ctx.clock += dt;
         self.ctx.sync_pacer_clock();
+    }
+
+    /// The controller keys the screens give, read again whenever the stack
+    /// may have changed.
+    fn refresh_pad_keys(&mut self) {
+        self.ctx.screen_pad_keys = self.states.last().map_or(&[], |s| s.pad_keys());
+        self.ctx.stack_pad_keys = self
+            .states
+            .iter()
+            .rev()
+            .map(|s| s.pad_keys())
+            .find(|keys| !keys.is_empty())
+            .unwrap_or(&[]);
+    }
+
+    /// A pad press or release as the screen should see it: the key the
+    /// input presses (see [`crate::pad_keys`]) when no game action has the
+    /// input, else the button itself. A screen taking a whole key or button
+    /// (a text field, a binding capture) gets the button as it is.
+    fn stand_in(&mut self, event: InputEvent) -> InputEvent {
+        match event {
+            InputEvent::ControllerButtonDown { button, repeat, .. } => {
+                if let Some((_, key)) = self.ctx.pad_held.iter().find(|(b, _)| *b == button) {
+                    // Only a repeat reaches here for a button already down.
+                    return InputEvent::KeyDown {
+                        key: *key,
+                        mods: Mods::NONE,
+                        text: typed_char(*key),
+                        repeat,
+                    };
+                }
+                if repeat || self.states.last().is_some_and(|s| s.takes_text()) {
+                    return event;
+                }
+                let chord = PadChord {
+                    button,
+                    modified: self.ctx.controller.modifier(),
+                };
+                if pad_input_reason(&chord).is_some()
+                    || self
+                        .ctx
+                        .bindings
+                        .pad_action_for(chord.button, chord.modified)
+                        .is_some()
+                {
+                    return event;
+                }
+                let Some(key) = self.ctx.pad_keys.key(chord, self.ctx.screen_pad_keys) else {
+                    return event;
+                };
+                self.ctx.pad_held.push((button, key));
+                self.ctx.held.press(key, Mods::NONE);
+                InputEvent::KeyDown {
+                    key,
+                    mods: Mods::NONE,
+                    text: typed_char(key),
+                    repeat: false,
+                }
+            }
+            InputEvent::ControllerButtonUp { button, .. } => {
+                match self.ctx.pad_held.iter().position(|(b, _)| *b == button) {
+                    Some(at) => {
+                        let (_, key) = self.ctx.pad_held.remove(at);
+                        self.ctx.held.release(key, Mods::NONE);
+                        InputEvent::KeyUp {
+                            key,
+                            mods: Mods::NONE,
+                        }
+                    }
+                    None => event,
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// Let go of every key a pad input is holding down.
+    fn release_pad_keys(&mut self) {
+        for (_, key) in std::mem::take(&mut self.ctx.pad_held) {
+            self.ctx.held.release(key, Mods::NONE);
+        }
     }
 
     /// What Discord shows: the first screen from the top that reports a
@@ -124,6 +224,7 @@ impl<G: Game> App<G> {
                 self.ctx.held.clear_pulses();
             }
             InputEvent::WindowFocusLost => {
+                self.ctx.pad_held.clear();
                 self.ctx.held.clear();
                 self.ctx.controller.release_all();
                 self.end_hold();
@@ -145,6 +246,7 @@ impl<G: Game> App<G> {
             }
             // Nothing held before the game left the screen is held now.
             InputEvent::AppPaused => {
+                self.ctx.pad_held.clear();
                 self.ctx.held.clear();
                 self.ctx.controller.release_all();
                 self.end_hold();
@@ -164,6 +266,7 @@ impl<G: Game> App<G> {
                     self.ctx.touch.active = false;
                 }
                 if self.ctx.controller.take_disconnect() {
+                    self.release_pad_keys();
                     self.ctx.say(CONTROLLER_DISCONNECTED);
                 }
             }
@@ -304,9 +407,18 @@ impl<G: Game> App<G> {
         // The chat keys act on the room in focus from any screen that is
         // not taking typed text; with no room they are the game's.
         #[cfg(feature = "online")]
-        if let Some(chat) = G::chat() {
+        if let Some(chat) = self.ctx.chat_config() {
             let typing = self.states.last().is_some_and(|s| s.takes_text());
             if !typing && self.ctx.chat_key(&chat, event) {
+                return;
+            }
+        }
+        // The notice key opens the newest notice from any screen not
+        // taking typed text; with none it is the game's.
+        #[cfg(feature = "online")]
+        if let Some(lobby) = G::lobby().filter(|_| G::lobby_open(&self.ctx)) {
+            let typing = self.states.last().is_some_and(|s| s.takes_text());
+            if !typing && self.ctx.notice_key(lobby.key, event) {
                 return;
             }
         }
@@ -354,6 +466,9 @@ impl<G: Game> App<G> {
             shell.render_scene(&self.visual_scene());
         }
         G::on_exit(&mut self.ctx);
+        // Away at once, rather than after the pulse's two minutes.
+        #[cfg(feature = "online")]
+        self.ctx.rooms.say_away();
         // A clean exit, so the next start does not offer to report a crash.
         #[cfg(feature = "report")]
         self.ctx.reports.end_session();
@@ -478,6 +593,18 @@ impl<G: Game> App<G> {
                             top.cover(&mut self.ctx);
                         }
                         self.enter_top(next);
+                        reveal = None;
+                    }
+                    StackOp::PushQuiet(next) => {
+                        let over = self.top_name();
+                        self.ctx
+                            .note_screen(format!("push {} quietly over {over}", next.name()));
+                        if let Some(top) = self.states.last_mut() {
+                            top.cover(&mut self.ctx);
+                        }
+                        self.ctx.hush = true;
+                        self.enter_top(next);
+                        self.ctx.hush = false;
                         reveal = None;
                     }
                     StackOp::Pop => {

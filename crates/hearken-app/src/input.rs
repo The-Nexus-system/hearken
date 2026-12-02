@@ -346,6 +346,20 @@ impl InputEvent {
         )
     }
 
+    /// Whether this is a press: a key or pad button going down (a repeat
+    /// included) or a gesture. False for releases, axis moves and the
+    /// rest. A screen that ignores everything but presses checks this, not
+    /// `pressed().is_some()`, which is `None` for the pad buttons no key
+    /// stands for (X, Y, the bumpers, the stick clicks).
+    pub fn is_press(&self) -> bool {
+        matches!(
+            self,
+            InputEvent::KeyDown { .. }
+                | InputEvent::ControllerButtonDown { .. }
+                | InputEvent::Gesture { .. }
+        )
+    }
+
     /// The key of a `KeyDown`, else `None`.
     pub fn key_down(&self) -> Option<(Key, Mods, Option<char>)> {
         match self {
@@ -427,6 +441,18 @@ pub enum ControllerButton {
     RightStickDown,
     RightStickLeft,
     RightStickRight,
+    /// The left stick pushed past its threshold, as a button. The
+    /// controller manager makes these (and the right stick's) from the
+    /// stick's axes, so each stick direction is an input of its own, apart
+    /// from the D-pad.
+    LeftStickUp,
+    LeftStickDown,
+    LeftStickLeft,
+    LeftStickRight,
+    /// A trigger pulled past its threshold, as a button, made from its
+    /// axis likewise.
+    LeftTrigger,
+    RightTrigger,
 }
 
 /// SDL GameController analog axes.
