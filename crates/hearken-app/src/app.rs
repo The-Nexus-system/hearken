@@ -48,6 +48,12 @@ impl<G: Game> App<G> {
             if self.admit(&event) {
                 self.dispatch(&event);
             }
+            // A trigger pulled past halfway presses a button of its own.
+            for event in self.ctx.controller.take_trigger_events() {
+                if self.admit(&event) {
+                    self.dispatch(&event);
+                }
+            }
         }
         // A held D-pad left or right repeats, for adjusting a setting.
         for event in self.ctx.controller.tick(dt) {

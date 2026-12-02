@@ -388,6 +388,8 @@ pub fn controller_key_map(button: ControllerButton) -> Option<Key> {
         ControllerButton::A => Some(Key::Return),
         ControllerButton::B | ControllerButton::Start => Some(Key::Escape),
         ControllerButton::Back => Some(Key::F1),
+        // Games take back or go back a step with Backspace.
+        ControllerButton::LeftTrigger => Some(Key::Backspace),
         ControllerButton::DPadUp => Some(Key::Up),
         ControllerButton::DPadDown => Some(Key::Down),
         ControllerButton::DPadLeft => Some(Key::Left),
@@ -427,6 +429,9 @@ pub enum ControllerButton {
     RightStickDown,
     RightStickLeft,
     RightStickRight,
+    /// The triggers, pressed once pulled past halfway.
+    LeftTrigger,
+    RightTrigger,
 }
 
 /// SDL GameController analog axes.

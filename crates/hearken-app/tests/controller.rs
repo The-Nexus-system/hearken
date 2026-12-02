@@ -421,3 +421,23 @@ fn every_rumble_is_kept_in_the_changes_even_without_a_pad() {
     h.frame(0.016);
     assert_eq!(h.rumbles(), ["no pad -> still", "tap", "still -> running"]);
 }
+
+#[test]
+fn a_trigger_pulled_past_halfway_presses_and_the_left_one_is_backspace() {
+    let mut m = with_pad(0);
+    m.process_event(&axis(ControllerAxis::TriggerLeft, 10_000));
+    assert!(m.take_trigger_events().is_empty());
+    m.process_event(&axis(ControllerAxis::TriggerLeft, 32_767));
+    let events = m.take_trigger_events();
+    assert_eq!(events, [down(B::LeftTrigger, 0)]);
+    assert_eq!(events[0].pressed(), Some(hearken_app::Key::Backspace));
+    // Easing off part way keeps it held; letting go releases it.
+    m.process_event(&axis(ControllerAxis::TriggerLeft, 12_000));
+    assert!(m.take_trigger_events().is_empty());
+    m.process_event(&axis(ControllerAxis::TriggerLeft, 0));
+    assert_eq!(m.take_trigger_events(), [up(B::LeftTrigger, 0)]);
+    m.process_event(&axis(ControllerAxis::TriggerRight, 32_767));
+    let events = m.take_trigger_events();
+    assert_eq!(events, [down(B::RightTrigger, 0)]);
+    assert_eq!(events[0].pressed(), None);
+}

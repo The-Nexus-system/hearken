@@ -159,6 +159,16 @@ const PAD: &[(ControllerButton, &str, &str)] = &[
     (ControllerButton::Paddle4, "paddle_4", "paddle 4"),
     (ControllerButton::Touchpad, "touchpad", "the touchpad"),
     (
+        ControllerButton::LeftTrigger,
+        "left_trigger",
+        "the left trigger",
+    ),
+    (
+        ControllerButton::RightTrigger,
+        "right_trigger",
+        "the right trigger",
+    ),
+    (
         ControllerButton::RightStickUp,
         "rstick_up",
         "right stick up",

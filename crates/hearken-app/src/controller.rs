@@ -36,6 +36,12 @@ pub const STICK_DEADZONE: f64 = 0.10;
 pub const TRIGGER_DEADZONE: f64 = 0.04;
 pub const AXIS_MAX: f64 = 32767.0;
 
+/// A trigger counts as a button pressed once pulled past the press point
+/// and released once it falls back under the release point, so a trigger
+/// resting part way never flickers.
+pub const TRIGGER_PRESS: f64 = 0.50;
+pub const TRIGGER_RELEASE: f64 = 0.25;
+
 /// Held D-pad left or right auto-repeats, for adjusting a setting.
 pub const REPEAT_DELAY_S: f64 = 0.30; // wait before the first repeat
 pub const REPEAT_FAST_S: f64 = 0.03; // fastest repeat once fully accelerated
@@ -219,6 +225,11 @@ pub struct ControllerManager {
     /// Each axis past its deadzone: -1.0 to 1.0, triggers 0.0 to 1.0.
     axes: HashMap<ControllerAxis, f64>,
     repeat: RepeatTimer,
+    /// The triggers pressed as buttons now.
+    triggers_down: HashSet<ControllerButton>,
+    /// Trigger presses and releases waiting for the app to take them with
+    /// [`ControllerManager::take_trigger_events`].
+    trigger_events: Vec<InputEvent>,
     /// The player's rumble setting; rumble runs only while this and
     /// `enabled` are both on.
     rumble_on: bool,
@@ -244,6 +255,8 @@ impl ControllerManager {
             modifier: false,
             axes: HashMap::new(),
             repeat: RepeatTimer::default(),
+            triggers_down: HashSet::new(),
+            trigger_events: Vec::new(),
             rumble_on: true,
             rumble: Rumble::new(enabled),
             subsystem: None,
@@ -461,6 +474,8 @@ impl ControllerManager {
         self.repeat.clear();
         self.buttons_down.clear();
         self.axes.clear();
+        self.triggers_down.clear();
+        self.trigger_events.clear();
     }
 
     // -- reads ------------------------------------------------------------------
@@ -689,6 +704,33 @@ impl ControllerManager {
             self.last_used = InputDevice::Controller;
         }
         self.axes.insert(axis, value);
+        let button = match axis {
+            ControllerAxis::TriggerLeft => ControllerButton::LeftTrigger,
+            ControllerAxis::TriggerRight => ControllerButton::RightTrigger,
+            _ => return,
+        };
+        let instance_id = self.instance_id().unwrap_or(0);
+        let down = self.triggers_down.contains(&button);
+        if down && value < TRIGGER_RELEASE {
+            self.triggers_down.remove(&button);
+            self.trigger_events.push(InputEvent::ControllerButtonUp {
+                button,
+                instance_id,
+            });
+        } else if !down && value >= TRIGGER_PRESS {
+            self.triggers_down.insert(button);
+            self.trigger_events.push(InputEvent::ControllerButtonDown {
+                button,
+                instance_id,
+                repeat: false,
+            });
+        }
+    }
+
+    /// The trigger presses and releases made since the last call, for the
+    /// app to hand back to [`Self::process_event`] like any button's.
+    pub fn take_trigger_events(&mut self) -> Vec<InputEvent> {
+        std::mem::take(&mut self.trigger_events)
     }
 
     /// Drives the rumble for the frame, and returns the frame's repeats of
