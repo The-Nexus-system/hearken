@@ -754,7 +754,7 @@ impl<G: Game> Menu for SettingsScreen<G> {
         }
 
         #[cfg(feature = "online")]
-        if ctx.rooms.is_offered() && G::chat().is_some() {
+        if ctx.rooms.is_offered() && G::lobby_open(ctx) && G::chat().is_some() {
             fn step_chat<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
                 ctx.settings.online.chat = ctx.settings.online.chat.stepped(delta);
                 ctx.save_settings();
@@ -777,7 +777,7 @@ impl<G: Game> Menu for SettingsScreen<G> {
         }
 
         #[cfg(feature = "online")]
-        if ctx.rooms.is_offered() && G::lobby().is_some() {
+        if ctx.rooms.is_offered() && G::lobby_open(ctx) && G::lobby().is_some() {
             fn step_notices<G: Game>(ctx: &mut Ctx<G>, delta: i32) {
                 ctx.settings.online.notices = ctx.settings.online.notices.stepped(delta);
                 ctx.save_settings();
@@ -819,7 +819,10 @@ impl<G: Game> Menu for SettingsScreen<G> {
         }
 
         #[cfg(feature = "online")]
-        if ctx.rooms.is_offered() && (G::chat().is_some() || G::lobby().is_some()) {
+        if ctx.rooms.is_offered()
+            && G::lobby_open(ctx)
+            && (G::chat().is_some() || G::lobby().is_some())
+        {
             rows.push(SettingsRow::new(
                 "mutes",
                 MenuItem::new(

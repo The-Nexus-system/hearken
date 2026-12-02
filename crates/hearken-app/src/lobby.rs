@@ -419,7 +419,7 @@ impl<G: Game> Ctx<G> {
         let Some(config) = G::lobby() else {
             return;
         };
-        let on = self.rooms.is_offered() && self.online.is_connected();
+        let on = self.rooms.is_offered() && self.online.is_connected() && G::lobby_open(self);
         self.rooms.set_pulse(on);
         if !on {
             return;

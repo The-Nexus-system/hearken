@@ -416,7 +416,7 @@ impl<G: Game> App<G> {
         // The notice key opens the newest notice from any screen not
         // taking typed text; with none it is the game's.
         #[cfg(feature = "online")]
-        if let Some(lobby) = G::lobby() {
+        if let Some(lobby) = G::lobby().filter(|_| G::lobby_open(&self.ctx)) {
             let typing = self.states.last().is_some_and(|s| s.takes_text());
             if !typing && self.ctx.notice_key(lobby.key, event) {
                 return;

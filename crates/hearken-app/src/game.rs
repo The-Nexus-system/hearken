@@ -129,6 +129,17 @@ pub trait Game: Sized + 'static {
         None
     }
 
+    /// Whether this player has the lobby and chat now. A game that opens
+    /// them to some accounts only (testers, say) answers per player; the
+    /// answer may change while the game runs. When it is no, the pulse
+    /// stops, the notice key is the game's, and the Settings rows for
+    /// chat, notices, showing as here and blocked players are left out.
+    /// The game's own [`Game::chat_for`] should answer `None` then too.
+    #[cfg(feature = "online")]
+    fn lobby_open(_ctx: &crate::ctx::Ctx<Self>) -> bool {
+        true
+    }
+
     /// Where the game's updates are published, for a released copy to
     /// update itself: GitHub releases, a manifest URL on any HTTPS host, or
     /// a source of the game's own. `None` (the default) offers no updates.

@@ -585,13 +585,13 @@ impl<G: Game> Menu for RoomScreen<G> {
                 items.push(MenuItem::inert(format!("Players: {}", players_line(&info))));
             }
         }
-        if !info.phase.is_final() && G::chat().is_some() {
+        if !info.phase.is_final() && ctx.chat_config().is_some() {
             items.push(
                 MenuItem::new("Say something", |_: &mut Self, ctx: &mut Ctx<G>| {
                     ctx.open_chat();
                 })
                 .help(Label::dynamic(|_: &Self, _ctx: &Ctx<G>| {
-                    let keys = G::chat().map(|c| c.help()).unwrap_or_default();
+                    let keys = _ctx.chat_config().map(|c| c.help()).unwrap_or_default();
                     if keys.is_empty() {
                         "Type a line for the other players.".to_string()
                     } else {
