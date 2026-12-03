@@ -74,7 +74,8 @@ pub fn layer_level(role: Role, feel: Feel) -> f32 {
     match role {
         Role::Base => 1.0,
         Role::Pulse => between(0.1, 0.35),
-        Role::Melody => between(0.35, 0.6),
+        // The tune is there from the start, full once play warms up.
+        Role::Melody => between(0.0, 0.25),
         Role::Lift => between(0.65, 0.95),
         Role::Hurry => f32::from(u8::from(feel.hurry)),
         Role::Danger => f32::from(u8::from(feel.danger)),
@@ -297,6 +298,17 @@ impl Band {
         if self.turning.is_none() {
             self.queue_fill(audio.clock_s());
         }
+        self.turning = Some(song);
+    }
+
+    /// Moves to `song` at the next bar line without a fill: for a small
+    /// change, such as [`Song::nudged`], that should slip in unremarked.
+    pub fn nudge(&mut self, song: Song) {
+        if !matches!(self.state, BandState::CountingIn | BandState::Playing) {
+            self.song = song;
+            return;
+        }
+        log::info!(target: TARGET, "{}: nudging to {}", self.song.style.name, song.describe());
         self.turning = Some(song);
     }
 

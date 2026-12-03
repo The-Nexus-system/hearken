@@ -139,6 +139,11 @@ pub struct Song {
     pub live: bool,
     /// How many turns led to this song from the one first written.
     pub turns: u32,
+    /// Where a live song's hook comes from: the first song's seed, kept
+    /// through every turn, so the tune you follow moves to each new key.
+    pub hook: u64,
+    /// The first song's busyness, so the hook keeps its rhythm too.
+    pub hook_busy: f32,
 }
 
 /// Where a game wants the music to go, for [`Song::turned`]: how dark and
@@ -203,6 +208,8 @@ impl Song {
             comp,
             live: false,
             turns: 0,
+            hook: seed,
+            hook_busy: busy,
         }
     }
 
@@ -304,6 +311,93 @@ impl Song {
             comp,
             live: self.live,
             turns: self.turns + 1,
+            hook: self.hook,
+            hook_busy: self.hook_busy,
+        }
+    }
+
+    /// The song nudged a little toward `turn`: a gentler change than
+    /// [`Song::turned`], for a game whose play has moved but not far.
+    /// The key, scale, lead and hook stay; the tempo and busyness move a
+    /// third of the way toward the turn's (the tempo by four at most), and
+    /// one harmony voice may take a new instrument. New chords and tunes
+    /// follow, as each new section brings. `salt` makes each nudge its own.
+    pub fn nudged(&self, bank: &Bank, turn: Turn, salt: u64) -> Song {
+        let energy = turn.energy.clamp(0.0, 1.0);
+        let seed = crate::rng::hash(&format!("{}/nudge/{}/{salt}", self.seed, self.turns + 1));
+        let mut r = Rng::fork(seed, 1);
+        let (lo, hi) = (
+            self.style.tempo.0,
+            self.style.tempo.1.max(self.style.tempo.0),
+        );
+        let target = lo + (hi - lo) * energy;
+        let bpm = (self.bpm + ((target - self.bpm) / 3.0).clamp(-4.0, 4.0))
+            .clamp(lo, hi)
+            .round();
+        let (blo, bhi) = (self.style.busy.0, self.style.busy.1.max(self.style.busy.0));
+        let busy_target = (blo + (bhi - blo) * energy).clamp(0.0, 1.0);
+        let busy = (self.busy + (busy_target - self.busy) / 3.0).clamp(0.0, 1.0);
+        // One harmony voice may change its sound; the lead, bass and drums
+        // stay, so it is plainly the same song.
+        let mut parts = self.parts.clone();
+        let swappable: Vec<usize> = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                !matches!(
+                    self.style.parts[c.part].play,
+                    Play::Bass { .. } | Play::Drums { .. } | Play::Rush | Play::Lead
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        // A nudge that barely moves the tempo or the busyness always
+        // changes a voice, so every nudge can be heard.
+        let still = (bpm - self.bpm).abs() < 1.0 && (busy - self.busy).abs() < 0.03;
+        if !swappable.is_empty() && (still || r.chance(0.6)) {
+            // From a voice picked at random, the first with another sound
+            // to change to: a few draws each.
+            let start = r.below(swappable.len());
+            'voices: for k in 0..swappable.len() {
+                let at = swappable[(start + k) % swappable.len()];
+                let index = parts[at].part;
+                let others: Vec<Chosen> = parts
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != at)
+                    .map(|(_, c)| c.clone())
+                    .collect();
+                for draw in 0..4u64 {
+                    let mut pr = Rng::fork(seed, 100 + index as u64 + 1_000 * draw);
+                    let Some(chosen) =
+                        choose(&self.style.parts[index], index, bank, &others, &mut pr)
+                    else {
+                        continue;
+                    };
+                    if chosen.instrument != parts[at].instrument
+                        || chosen.pattern != parts[at].pattern
+                    {
+                        parts[at] = chosen;
+                        break 'voices;
+                    }
+                }
+            }
+        }
+        Song {
+            seed,
+            style: self.style.clone(),
+            key: self.key,
+            scale: self.scale,
+            bpm,
+            swing: self.swing,
+            busy,
+            sevenths: self.sevenths,
+            parts,
+            comp: self.comp.clone(),
+            live: self.live,
+            turns: self.turns + 1,
+            hook: self.hook,
+            hook_busy: self.hook_busy,
         }
     }
 
@@ -425,10 +519,18 @@ impl Song {
         if ladder.len() < 3 {
             return vec![Vec::new(); chords.len()];
         }
-        let idea = rhythm(self.busy, &mut r);
-        let idea_steps: Vec<i32> = idea.iter().map(|_| step(&mut r)).collect();
-        let answer = rhythm(self.busy, &mut r);
-        let answer_steps: Vec<i32> = answer.iter().map(|_| step(&mut r)).collect();
+        // Live, every A section is new, so the song's hook (the idea's
+        // rhythm and shape, and its answer) comes from the song itself and
+        // keeps coming back over new chords, and through every turn: a tune
+        // you can follow.
+        let mut hook = Rng::fork(self.hook, 7_919);
+        let hooked = self.live && matches!(kind, SectionKind::A | SectionKind::AReturn);
+        let busy = if hooked { self.hook_busy } else { self.busy };
+        let h = if hooked { &mut hook } else { &mut r };
+        let idea = rhythm(busy, h);
+        let idea_steps: Vec<i32> = idea.iter().map(|_| step(h)).collect();
+        let answer = rhythm(busy, h);
+        let answer_steps: Vec<i32> = answer.iter().map(|_| step(h)).collect();
         let phrase = self.style.phrase_bars.max(1) as usize;
         let mut at = ladder.len() / 2;
         let mut out = Vec::with_capacity(chords.len());
@@ -1129,6 +1231,88 @@ mod tests {
         assert_eq!(fixed.section(1).tune, fixed.section(6).tune);
         assert_ne!(live.section(1).tune, live.section(6).tune);
         assert_ne!(live.section(1).chords, live.section(6).chords);
+    }
+
+    #[test]
+    fn a_nudge_keeps_the_song_and_moves_it_a_little() {
+        for seed in 0..20 {
+            let live = Song::compose(&style(), &bank(), seed).live();
+            let n = live.nudged(
+                &bank(),
+                Turn {
+                    tension: 0.2,
+                    energy: 1.0,
+                },
+                1,
+            );
+            assert_eq!((n.key, n.scale, n.hook), (live.key, live.scale, live.hook));
+            assert!((n.bpm - live.bpm).abs() <= 4.0, "seed {seed}");
+            assert!(n.bpm >= live.bpm, "toward the energy");
+            let lead = |s: &Song| {
+                s.parts
+                    .iter()
+                    .find(|c| matches!(s.style.parts[c.part].play, Play::Lead))
+                    .map(|c| c.instrument.clone())
+            };
+            assert_eq!(lead(&n), lead(&live));
+            assert!(n.live && n.turns == live.turns + 1);
+        }
+    }
+
+    #[test]
+    fn a_nudge_toward_where_the_song_already_is_changes_a_voice() {
+        // Each harmony voice has two sounds to choose from.
+        let mut st = style();
+        for p in st.parts.iter_mut() {
+            if matches!(p.play, Play::Pad | Play::Counter | Play::Arp) {
+                p.instruments.push("lead".into());
+            }
+        }
+        for seed in 0..20 {
+            let live = Song::compose(&st, &bank(), seed).live();
+            // Nudge it until tempo and busyness have nothing left to move.
+            let toward = Turn {
+                tension: 0.5,
+                energy: 0.5,
+            };
+            let mut song = live.clone();
+            for salt in 0..30 {
+                song = song.nudged(&bank(), toward, salt);
+            }
+            let n = song.nudged(&bank(), toward, 99);
+            let has_swappable = song.parts.iter().any(|c| {
+                !matches!(
+                    song.style.parts[c.part].play,
+                    Play::Bass { .. } | Play::Drums { .. } | Play::Rush | Play::Lead
+                )
+            });
+            if has_swappable && n.bpm == song.bpm {
+                assert_ne!(n.parts, song.parts, "seed {seed}: a still nudge is heard");
+            }
+        }
+    }
+
+    #[test]
+    fn a_live_song_keeps_its_hook_over_new_chords() {
+        for seed in 0..20 {
+            let live = Song::compose(&style(), &bank(), seed).live();
+            let rhythm =
+                |i: usize| -> Vec<f32> { live.section(i).tune[0].iter().map(|n| n.beat).collect() };
+            // Each A opens on the song's own idea, though its chords are new.
+            assert_eq!(rhythm(1), rhythm(6), "seed {seed}");
+            // A turned song keeps the hook in its new key.
+            let turned = live.turned(
+                &bank(),
+                Turn {
+                    tension: 0.8,
+                    energy: 0.8,
+                },
+                1,
+            );
+            let turned_rhythm: Vec<f32> =
+                turned.section(1).tune[0].iter().map(|n| n.beat).collect();
+            assert_eq!(rhythm(1), turned_rhythm, "seed {seed}");
+        }
     }
 
     #[test]
