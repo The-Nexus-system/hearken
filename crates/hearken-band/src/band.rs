@@ -301,6 +301,17 @@ impl Band {
         self.turning = Some(song);
     }
 
+    /// Moves to `song` at the next bar line without a fill: for a small
+    /// change, such as [`Song::nudged`], that should slip in unremarked.
+    pub fn nudge(&mut self, song: Song) {
+        if !matches!(self.state, BandState::CountingIn | BandState::Playing) {
+            self.song = song;
+            return;
+        }
+        log::info!(target: TARGET, "{}: nudging to {}", self.song.style.name, song.describe());
+        self.turning = Some(song);
+    }
+
     /// A snare fill over the last beat of the bar queued now: a lift the
     /// game asks for, such as a boost. Nothing without drums.
     pub fn fill(&mut self, audio: &Audio) {

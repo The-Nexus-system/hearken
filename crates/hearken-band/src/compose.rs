@@ -316,6 +316,73 @@ impl Song {
         }
     }
 
+    /// The song nudged a little toward `turn`: a gentler change than
+    /// [`Song::turned`], for a game whose play has moved but not far.
+    /// The key, scale, lead and hook stay; the tempo and busyness move a
+    /// third of the way toward the turn's (the tempo by four at most), and
+    /// one harmony voice may take a new instrument. New chords and tunes
+    /// follow, as each new section brings. `salt` makes each nudge its own.
+    pub fn nudged(&self, bank: &Bank, turn: Turn, salt: u64) -> Song {
+        let energy = turn.energy.clamp(0.0, 1.0);
+        let seed = crate::rng::hash(&format!("{}/nudge/{}/{salt}", self.seed, self.turns + 1));
+        let mut r = Rng::fork(seed, 1);
+        let (lo, hi) = (
+            self.style.tempo.0,
+            self.style.tempo.1.max(self.style.tempo.0),
+        );
+        let target = lo + (hi - lo) * energy;
+        let bpm = (self.bpm + ((target - self.bpm) / 3.0).clamp(-4.0, 4.0))
+            .clamp(lo, hi)
+            .round();
+        let (blo, bhi) = (self.style.busy.0, self.style.busy.1.max(self.style.busy.0));
+        let busy_target = (blo + (bhi - blo) * energy).clamp(0.0, 1.0);
+        let busy = (self.busy + (busy_target - self.busy) / 3.0).clamp(0.0, 1.0);
+        // One harmony voice may change its sound; the lead, bass and drums
+        // stay, so it is plainly the same song.
+        let mut parts = self.parts.clone();
+        let swappable: Vec<usize> = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                !matches!(
+                    self.style.parts[c.part].play,
+                    Play::Bass { .. } | Play::Drums { .. } | Play::Rush | Play::Lead
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if !swappable.is_empty() && r.chance(0.6) {
+            let at = swappable[r.below(swappable.len())];
+            let index = parts[at].part;
+            let others: Vec<Chosen> = parts
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != at)
+                .map(|(_, c)| c.clone())
+                .collect();
+            let mut pr = Rng::fork(seed, 100 + index as u64);
+            if let Some(chosen) = choose(&self.style.parts[index], index, bank, &others, &mut pr) {
+                parts[at] = chosen;
+            }
+        }
+        Song {
+            seed,
+            style: self.style.clone(),
+            key: self.key,
+            scale: self.scale,
+            bpm,
+            swing: self.swing,
+            busy,
+            sevenths: self.sevenths,
+            parts,
+            comp: self.comp.clone(),
+            live: self.live,
+            turns: self.turns + 1,
+            hook: self.hook,
+            hook_busy: self.hook_busy,
+        }
+    }
+
     /// One line that says what the song is, for logs and the agent:
     /// `"D dorian, 118 a minute: bass fm_bass (rock), lead square_lead"`.
     pub fn describe(&self) -> String {
@@ -1146,6 +1213,32 @@ mod tests {
         assert_eq!(fixed.section(1).tune, fixed.section(6).tune);
         assert_ne!(live.section(1).tune, live.section(6).tune);
         assert_ne!(live.section(1).chords, live.section(6).chords);
+    }
+
+    #[test]
+    fn a_nudge_keeps_the_song_and_moves_it_a_little() {
+        for seed in 0..20 {
+            let live = Song::compose(&style(), &bank(), seed).live();
+            let n = live.nudged(
+                &bank(),
+                Turn {
+                    tension: 0.2,
+                    energy: 1.0,
+                },
+                1,
+            );
+            assert_eq!((n.key, n.scale, n.hook), (live.key, live.scale, live.hook));
+            assert!((n.bpm - live.bpm).abs() <= 4.0, "seed {seed}");
+            assert!(n.bpm >= live.bpm, "toward the energy");
+            let lead = |s: &Song| {
+                s.parts
+                    .iter()
+                    .find(|c| matches!(s.style.parts[c.part].play, Play::Lead))
+                    .map(|c| c.instrument.clone())
+            };
+            assert_eq!(lead(&n), lead(&live));
+            assert!(n.live && n.turns == live.turns + 1);
+        }
     }
 
     #[test]
