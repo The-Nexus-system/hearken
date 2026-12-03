@@ -351,18 +351,36 @@ impl Song {
             })
             .map(|(i, _)| i)
             .collect();
-        if !swappable.is_empty() && r.chance(0.6) {
-            let at = swappable[r.below(swappable.len())];
-            let index = parts[at].part;
-            let others: Vec<Chosen> = parts
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != at)
-                .map(|(_, c)| c.clone())
-                .collect();
-            let mut pr = Rng::fork(seed, 100 + index as u64);
-            if let Some(chosen) = choose(&self.style.parts[index], index, bank, &others, &mut pr) {
-                parts[at] = chosen;
+        // A nudge that barely moves the tempo or the busyness always
+        // changes a voice, so every nudge can be heard.
+        let still = (bpm - self.bpm).abs() < 1.0 && (busy - self.busy).abs() < 0.03;
+        if !swappable.is_empty() && (still || r.chance(0.6)) {
+            // From a voice picked at random, the first with another sound
+            // to change to: a few draws each.
+            let start = r.below(swappable.len());
+            'voices: for k in 0..swappable.len() {
+                let at = swappable[(start + k) % swappable.len()];
+                let index = parts[at].part;
+                let others: Vec<Chosen> = parts
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != at)
+                    .map(|(_, c)| c.clone())
+                    .collect();
+                for draw in 0..4u64 {
+                    let mut pr = Rng::fork(seed, 100 + index as u64 + 1_000 * draw);
+                    let Some(chosen) =
+                        choose(&self.style.parts[index], index, bank, &others, &mut pr)
+                    else {
+                        continue;
+                    };
+                    if chosen.instrument != parts[at].instrument
+                        || chosen.pattern != parts[at].pattern
+                    {
+                        parts[at] = chosen;
+                        break 'voices;
+                    }
+                }
             }
         }
         Song {
@@ -1238,6 +1256,39 @@ mod tests {
             };
             assert_eq!(lead(&n), lead(&live));
             assert!(n.live && n.turns == live.turns + 1);
+        }
+    }
+
+    #[test]
+    fn a_nudge_toward_where_the_song_already_is_changes_a_voice() {
+        // Each harmony voice has two sounds to choose from.
+        let mut st = style();
+        for p in st.parts.iter_mut() {
+            if matches!(p.play, Play::Pad | Play::Counter | Play::Arp) {
+                p.instruments.push("lead".into());
+            }
+        }
+        for seed in 0..20 {
+            let live = Song::compose(&st, &bank(), seed).live();
+            // Nudge it until tempo and busyness have nothing left to move.
+            let toward = Turn {
+                tension: 0.5,
+                energy: 0.5,
+            };
+            let mut song = live.clone();
+            for salt in 0..30 {
+                song = song.nudged(&bank(), toward, salt);
+            }
+            let n = song.nudged(&bank(), toward, 99);
+            let has_swappable = song.parts.iter().any(|c| {
+                !matches!(
+                    song.style.parts[c.part].play,
+                    Play::Bass { .. } | Play::Drums { .. } | Play::Rush | Play::Lead
+                )
+            });
+            if has_swappable && n.bpm == song.bpm {
+                assert_ne!(n.parts, song.parts, "seed {seed}: a still nudge is heard");
+            }
         }
     }
 
